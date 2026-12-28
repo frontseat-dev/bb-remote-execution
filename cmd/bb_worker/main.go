@@ -142,6 +142,10 @@ func main() {
 			return status.Error(codes.InvalidArgument, "Cannot start worker without any build directories")
 		}
 
+		if err := validateRecordingNames(configuration.BuildDirectories); err != nil {
+			return err
+		}
+
 		// Setup the RemoteCompletedActionLogger for the
 		// ActionLoggingBuildExecutor to ensure we only create
 		// one client per worker rather than one per runner.
@@ -335,6 +339,10 @@ func main() {
 					return status.Error(codes.InvalidArgument, "Runner concurrency must be positive")
 				}
 				concurrencyLength := len(strconv.FormatUint(runnerConfiguration.Concurrency-1, 10))
+				platform, executorOptions, err := recordingPlatform(buildDirectoryConfiguration.GetVirtual(), runnerConfiguration)
+				if err != nil {
+					return err
+				}
 
 				// Obtain raw device numbers of character
 				// devices that need to be available within the
@@ -486,6 +494,7 @@ func main() {
 						inputRootCharacterDevices,
 						runnerConfiguration.EnvironmentVariables,
 						configuration.ForceUploadTreesAndDirectories,
+						executorOptions...,
 					)
 
 					if prefetchingConfiguration != nil {
@@ -534,6 +543,12 @@ func main() {
 						actionCache,
 						portalURL,
 					)
+					if runnerConfiguration.RecordInputRootAccesses {
+						// Frontseat checks the twelve most recent candidates.
+						buildExecutor = builder.NewInputRootAccessIndexingBuildExecutor(
+							buildExecutor, actionCache, 12, int(configuration.MaximumMessageSizeBytes),
+						)
+					}
 
 					for _, remoteCompletedActionLogger := range remoteCompletedActionLoggers {
 						buildExecutor = builder.NewCompletedActionLoggingBuildExecutor(
@@ -571,7 +586,7 @@ func main() {
 						clock.SystemClock,
 						workerID,
 						instanceNamePrefix,
-						runnerConfiguration.Platform,
+						platform,
 						runnerConfiguration.SizeClass,
 					)
 					builder.LaunchWorkerThread(siblingsGroup, buildClient, string(workerName))
@@ -601,4 +616,43 @@ func main() {
 		lifecycleState.MarkReadyAndWait(siblingsGroup)
 		return nil
 	})
+}
+
+// Derive the advertised capability and the executor option together.
+// A native directory never supplies a virtual filesystem recorder.
+func recordingPlatform(root *bb_worker.VirtualBuildDirectoryConfiguration, runner *bb_worker.RunnerConfiguration) (*remoteexecution.Platform, []builder.LocalBuildExecutorOption, error) {
+	config := root.GetInputRootAccessRecording()
+	name := config.GetPlatformPropertyName()
+	if !runner.RecordInputRootAccesses {
+		return runner.Platform, nil, nil
+	}
+	if config == nil || root.CaseInsensitive {
+		return nil, nil, status.Error(codes.InvalidArgument, "Recording requires a case-sensitive virtual build directory with input root access recording configured")
+	}
+	platform, err := builder.AddPlatformProperty(runner.Platform, name, virtual.InputRootAccessRecorderVersion)
+	if err != nil {
+		return nil, nil, util.StatusWrap(err, "Failed to add input root recorder version")
+	}
+	return platform, []builder.LocalBuildExecutorOption{builder.WithInputRootAccessRecording()}, nil
+}
+
+// All build directories register with the same scheduler. Only the
+// recorder may supply its platform property, even on a different runner.
+func validateRecordingNames(dirs []*bb_worker.BuildDirectoryConfiguration) error {
+	reserved := map[string]bool{}
+	for _, dir := range dirs {
+		if name := dir.GetVirtual().GetInputRootAccessRecording().GetPlatformPropertyName(); name != "" {
+			reserved[name] = true
+		}
+	}
+	for _, dir := range dirs {
+		for _, runner := range dir.GetRunners() {
+			for _, property := range runner.GetPlatform().GetProperties() {
+				if reserved[property.Name] {
+					return status.Errorf(codes.InvalidArgument, "Platform property %q is reserved for recording runners", property.Name)
+				}
+			}
+		}
+	}
+	return nil
 }

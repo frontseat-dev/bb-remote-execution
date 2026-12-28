@@ -110,6 +110,15 @@ type PrepopulatedDirectory interface {
 	// directories that are no longer present in the Content
 	// Addressable Storage at the start of the build.
 	FilterChildren(childFilter ChildFilter) error
+	// RecordInputRootAccesses() causes the names in this directory
+	// hierarchy that are resolved or listed through the virtual file
+	// system to be recorded, insofar they are part of its current
+	// contents. The directory is considered to be the root of an
+	// input root.
+	//
+	// This function can be used by bb_worker to record which parts
+	// of its input root a build action observed.
+	RecordInputRootAccesses(recorder *InputRootAccessRecorder) error
 
 	// Functions inherited from filesystem.Directory.
 	ReadDir() ([]filesystem.FileInfo, error)

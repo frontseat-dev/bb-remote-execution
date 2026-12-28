@@ -190,6 +190,21 @@ message FUSEMountConfiguration {
   // worker thread (e.g. 1024 for 8 threads); tune up if reads still
   // stall under sustained concurrency.
   uint32 maximum_background_tasks = 11;
+
+  // Disable READDIRPLUS, so that the kernel uses READDIR to list
+  // directories, and LOOKUP to resolve every name it is asked for.
+  //
+  // With READDIRPLUS enabled, the kernel creates directory entries
+  // and caches attributes for every child returned by a directory
+  // listing, after which it no longer calls LOOKUP for those names.
+  // This is faster for workloads that list directories and then stat
+  // their contents, but means that the file system can no longer tell
+  // which children of a listed directory were actually resolved. This
+  // option should be enabled when input root access recording is
+  // enabled (see bb_worker's InputRootAccessRecordingConfiguration),
+  // as that will otherwise conservatively treat every child of a
+  // listed directory as having been looked up.
+  bool disable_readdirplus = 12;
 }
 
 message NFSv4MountConfiguration {

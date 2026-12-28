@@ -11,6 +11,8 @@ import (
 	re_clock "github.com/buildbarn/bb-remote-execution/pkg/clock"
 	"github.com/buildbarn/bb-remote-execution/pkg/filesystem/access"
 	"github.com/buildbarn/bb-remote-execution/pkg/filesystem/pool"
+	"github.com/buildbarn/bb-remote-execution/pkg/filesystem/virtual"
+	"github.com/buildbarn/bb-remote-execution/pkg/proto/inputrootaccess"
 	"github.com/buildbarn/bb-remote-execution/pkg/proto/remoteworker"
 	runner_pb "github.com/buildbarn/bb-remote-execution/pkg/proto/runner"
 	"github.com/buildbarn/bb-remote-execution/pkg/runner"
@@ -23,6 +25,8 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -76,12 +80,22 @@ type localBuildExecutor struct {
 	inputRootCharacterDevices      map[path.Component]filesystem.DeviceNumber
 	environmentVariables           map[string]string
 	forceUploadTreesAndDirectories bool
+	recordInputRootAccesses        bool
+}
+
+// LocalBuildExecutorOption configures a local executor at construction.
+type LocalBuildExecutorOption func(*localBuildExecutor)
+
+// WithInputRootAccessRecording requires a virtual input root. The runner
+// must stop every child of the command before returning.
+func WithInputRootAccessRecording() LocalBuildExecutorOption {
+	return func(be *localBuildExecutor) { be.recordInputRootAccesses = true }
 }
 
 // NewLocalBuildExecutor returns a BuildExecutor that executes build
 // steps on the local system.
-func NewLocalBuildExecutor(commandReader reader.Reader[*remoteexecution.Command], blobUploader re_cas.BlobUploader, buildDirectoryCreator BuildDirectoryCreator, runner runner_pb.RunnerClient, clock clock.Clock, maximumWritableFileUploadDelay time.Duration, inputRootCharacterDevices map[path.Component]filesystem.DeviceNumber, environmentVariables map[string]string, forceUploadTreesAndDirectories bool) BuildExecutor {
-	return &localBuildExecutor{
+func NewLocalBuildExecutor(commandReader reader.Reader[*remoteexecution.Command], blobUploader re_cas.BlobUploader, buildDirectoryCreator BuildDirectoryCreator, runner runner_pb.RunnerClient, clock clock.Clock, maximumWritableFileUploadDelay time.Duration, inputRootCharacterDevices map[path.Component]filesystem.DeviceNumber, environmentVariables map[string]string, forceUploadTreesAndDirectories bool, options ...LocalBuildExecutorOption) BuildExecutor {
+	be := &localBuildExecutor{
 		blobUploader:                   blobUploader,
 		commandReader:                  commandReader,
 		buildDirectoryCreator:          buildDirectoryCreator,
@@ -92,6 +106,10 @@ func NewLocalBuildExecutor(commandReader reader.Reader[*remoteexecution.Command]
 		environmentVariables:           environmentVariables,
 		forceUploadTreesAndDirectories: forceUploadTreesAndDirectories,
 	}
+	for _, o := range options {
+		o(be)
+	}
+	return be
 }
 
 func (be *localBuildExecutor) createCharacterDevices(inputRootDirectory BuildDirectory) error {
@@ -219,6 +237,21 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 		return response
 	}
 
+	var recorder *virtual.InputRootAccessRecorder
+	if be.recordInputRootAccesses {
+		root, ok := inputRootDirectory.(interface {
+			RecordInputRootAccesses(*virtual.InputRootAccessRecorder) error
+		})
+		if !ok {
+			attachErrorToExecuteResponse(response, status.Error(codes.FailedPrecondition, "Input root does not support access recording"))
+			return response
+		}
+		recorder = virtual.NewInputRootAccessRecorder()
+		if err := root.RecordInputRootAccesses(recorder); err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to start input root recording"))
+			return response
+		}
+	}
 	if len(be.inputRootCharacterDevices) > 0 {
 		if err := be.createCharacterDevices(inputRootDirectory); err != nil {
 			attachErrorToExecuteResponse(response, err)
@@ -299,6 +332,12 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 	cancelTimeout()
 	<-ctxWithTimeout.Done()
 
+	// Freeze the command's observations before the worker reads outputs.
+	var record *inputrootaccess.Record
+	if recorder != nil {
+		record = recorder.Finish()
+	}
+
 	// If an I/O error occurred during execution, attach any errors
 	// related to it to the response first. These errors should be
 	// preferred over the cancelation errors that are a result of it.
@@ -358,6 +397,9 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 	}
 	serverLogsDirectoryUploader.uploadDirectory(buildDirectory, serverLogsDirectoryComponent, nil)
 
+	if record != nil {
+		publishInputRootRecord(ctx, be.blobUploader, digestFunction, action, record, response)
+	}
 	return response
 }
 
@@ -398,4 +440,43 @@ func (u *serverLogsDirectoryUploader) uploadDirectory(parentDirectory Uploadable
 			u.uploadDirectory(d, childName, childPath)
 		}
 	}
+}
+
+func publishInputRootRecord(ctx context.Context, uploader re_cas.BlobUploader, f digest.Function, action *remoteexecution.Action, record *inputrootaccess.Record, response *remoteexecution.ExecuteResponse) {
+	if !executeResponseIsSuccessful(response) {
+		return
+	}
+	meta := response.Result.ExecutionMetadata
+	for _, entry := range meta.AuxiliaryMetadata {
+		if entry.MessageIs(&inputrootaccess.RecordReference{}) {
+			attachErrorToExecuteResponse(response, status.Error(codes.InvalidArgument, "Input root record reference already present"))
+			return
+		}
+	}
+	reference := &inputrootaccess.RecordReference{}
+	if eligibleForObservedReuse(action) {
+		weak, err := GetInputRootAccessWeakKey(f, action, virtual.InputRootAccessRecorderVersion)
+		if err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to compute input root access weak key"))
+			return
+		}
+		reference.WeakKeyDigest = weak.GetProto()
+	}
+	data, err := proto.Marshal(record)
+	if err != nil {
+		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to marshal input root record"))
+		return
+	}
+	recorded, err := uploader.UploadBlob(ctx, f, re_cas.ByteSliceFileReader(data))
+	if err != nil {
+		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to upload input root record"))
+		return
+	}
+	reference.RecordDigest = recorded.GetProto()
+	ref, err := anypb.New(reference)
+	if err != nil {
+		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to encode input root record reference"))
+		return
+	}
+	meta.AuxiliaryMetadata = append(meta.AuxiliaryMetadata, ref)
 }

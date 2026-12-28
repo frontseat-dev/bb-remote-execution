@@ -68,6 +68,10 @@ func (m *fuseMount) Expose(terminationGroup program.Group, rootDirectory virtual
 		// Cap the FUSE asynchronous request queue. When zero,
 		// go-fuse falls back to its default of 12.
 		MaxBackground: int(m.configuration.MaximumBackgroundTasks),
+		// Make the kernel call LOOKUP for every name it
+		// resolves, instead of populating its directory entry
+		// cache through READDIRPLUS.
+		DisableReadDirPlus: m.configuration.DisableReaddirplus,
 	}
 
 	switch m.configuration.MountMethod {

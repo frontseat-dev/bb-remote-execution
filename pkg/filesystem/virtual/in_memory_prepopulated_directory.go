@@ -284,6 +284,10 @@ type inMemoryPrepopulatedDirectory struct {
 	lock                   sync.Mutex
 	initialContentsFetcher InitialContentsFetcher
 	contents               inMemoryDirectoryContents
+
+	// Set if the directory is part of the initial contents of an
+	// input root whose accesses are recorded.
+	inputRootAccessRecording *inputRootAccessRecordingState
 }
 
 // NewInMemoryPrepopulatedDirectory creates a new PrepopulatedDirectory
@@ -307,8 +311,61 @@ func (i *inMemoryPrepopulatedDirectory) getContents() (*inMemoryDirectoryContent
 		i.initialContentsFetcher = nil
 		i.contents.initialize()
 		i.contents.createChildren(i.subtree, children)
+		if s := i.inputRootAccessRecording; s != nil {
+			s.start(&i.contents)
+		}
 	}
 	return &i.contents, nil
+}
+
+// RecordInputRootAccesses causes the names in this directory and in
+// its descendants that are resolved or listed through the virtual file
+// system to be recorded, insofar they are part of the directory's
+// current contents. The directory is considered to be the root of the
+// input root.
+func (i *inMemoryPrepopulatedDirectory) RecordInputRootAccesses(recorder *InputRootAccessRecorder) error {
+	i.lock.Lock()
+	defer i.lock.Unlock()
+
+	if _, err := i.getContents(); err != nil {
+		return err
+	}
+	i.startRecordingInputRootAccesses(&inputRootAccessRecordingState{recorder: recorder})
+	return nil
+}
+
+// startRecordingInputRootAccesses records accesses to the directory
+// and those of its descendants that are part of its initial contents.
+// If the directory's contents have not been initialized yet, recording
+// starts when they are. The caller must either hold the directory's
+// lock, or ensure that nothing else can access the directory yet.
+func (i *inMemoryPrepopulatedDirectory) startRecordingInputRootAccesses(s *inputRootAccessRecordingState) {
+	if i.inputRootAccessRecording != nil {
+		panic("Input root accesses of this directory are already being recorded")
+	}
+	i.inputRootAccessRecording = s
+	if i.initialContentsFetcher == nil {
+		s.start(&i.contents)
+	}
+}
+
+// recordInputRootAccessLookup records that a name in the directory was
+// resolved, if accesses to the directory are recorded. The caller must
+// hold the directory's lock.
+func (i *inMemoryPrepopulatedDirectory) recordInputRootAccessLookup(ctx context.Context, contents *inMemoryDirectoryContents, normalizedName NormalizedComponent, name path.Component) {
+	if s := i.inputRootAccessRecording; s != nil {
+		s.recordLookup(ctx, normalizedName, name, contents.entriesMap[normalizedName])
+	}
+}
+
+// recordInputRootAccessListing records that the contents of the
+// directory were listed, or that the action otherwise learned whether
+// the directory is empty, if accesses to the directory are recorded.
+// The caller must hold the directory's lock.
+func (i *inMemoryPrepopulatedDirectory) recordInputRootAccessListing(ctx context.Context) {
+	if s := i.inputRootAccessRecording; s != nil {
+		s.recordListing(ctx, i.subtree.filesystem.hiddenFilesMatcher)
+	}
 }
 
 func (i *inMemoryPrepopulatedDirectory) markDeleted() {
@@ -691,6 +748,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualOpenChild(ctx context.Context, na
 	}
 
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if entry, ok := contents.entriesMap[normalizedName]; ok {
 		// File already exists.
 		if existingOptions == nil {
@@ -797,6 +855,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualLink(ctx context.Context, name pa
 	}
 
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if s := contents.virtualMayAttach(normalizedName); s != StatusOK {
 		return ChangeInfo{}, s
 	}
@@ -828,6 +887,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualLookup(ctx context.Context, name 
 	// into VirtualGetAttributes() on the child directory, as that
 	// might cause a deadlock.
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if requested&inMemoryPrepopulatedDirectoryLockedAttributesMask != 0 {
 		if entry, ok := contents.getAndLockIfDirectory(normalizedName, &lockPile); ok {
 			directory, leaf := entry.child.GetPair()
@@ -863,6 +923,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualMkdir(ctx context.Context, name p
 	}
 
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if s := contents.virtualMayAttach(normalizedName); s != StatusOK {
 		return nil, ChangeInfo{}, s
 	}
@@ -889,6 +950,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualMknod(ctx context.Context, name p
 	}
 
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if s := contents.virtualMayAttach(normalizedName); s != StatusOK {
 		return nil, ChangeInfo{}, s
 	}
@@ -942,7 +1004,18 @@ func (i *inMemoryPrepopulatedDirectory) VirtualReadDir(ctx context.Context, firs
 		return s
 	}
 
+	// If attributes beyond those needed to list the directory are
+	// requested, the caller may use them to populate its directory
+	// entry cache, as Linux does for FUSE_READDIRPLUS. It will then
+	// no longer resolve these names through VirtualLookup(), meaning
+	// that every entry returned needs to be recorded as resolved.
+	recordInputRootAccessLookups := i.inputRootAccessRecording != nil && requested&^(AttributesMaskFileType|AttributesMaskInodeNumber) != 0
+	i.recordInputRootAccessListing(ctx)
+
 	for entry := contents.getEntryAtCookie(firstCookie); entry != &contents.entriesList; {
+		if _, leaf := entry.child.GetPair(); recordInputRootAccessLookups && (leaf == nil || !i.subtree.filesystem.hiddenFilesMatcher(entry.name.String())) {
+			i.inputRootAccessRecording.recordLookup(ctx, entry.normalizedName, entry.name, entry)
+		}
 		if directory, leaf := entry.child.GetPair(); directory != nil {
 			var attributes Attributes
 			directory.virtualGetAttributesUnlocked(requested, &attributes)
@@ -1005,6 +1078,8 @@ func (i *inMemoryPrepopulatedDirectory) VirtualRename(ctx context.Context, oldNa
 	newChangeIDBefore := newContents.changeID
 	normalizedOldName := iOld.subtree.filesystem.normalizer.Normalize(oldName)
 	normalizedNewName := i.subtree.filesystem.normalizer.Normalize(newName)
+	iOld.recordInputRootAccessLookup(ctx, oldContents, normalizedOldName, oldName)
+	iNew.recordInputRootAccessLookup(ctx, newContents, normalizedNewName, newName)
 	if newEntry, ok := newContents.getAndLockIfDirectory(normalizedNewName, &lockPile); ok {
 		oldEntry, ok := oldContents.entriesMap[normalizedOldName]
 		if !ok {
@@ -1029,6 +1104,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualRename(ctx context.Context, oldNa
 				if s != StatusOK {
 					return ChangeInfo{}, ChangeInfo{}, s
 				}
+				newDirectory.recordInputRootAccessListing(ctx)
 				if !newChildContents.isDeletable(i.subtree.filesystem.hiddenFilesMatcher) {
 					return ChangeInfo{}, ChangeInfo{}, StatusErrNotEmpty
 				}
@@ -1095,6 +1171,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualRemove(ctx context.Context, name 
 	}
 
 	normalizedName := i.subtree.filesystem.normalizer.Normalize(name)
+	i.recordInputRootAccessLookup(ctx, contents, normalizedName, name)
 	if entry, ok := contents.getAndLockIfDirectory(normalizedName, &lockPile); ok {
 		if directory, leaf := entry.child.GetPair(); directory != nil {
 			if !removeDirectory {
@@ -1104,6 +1181,7 @@ func (i *inMemoryPrepopulatedDirectory) VirtualRemove(ctx context.Context, name 
 			if s != StatusOK {
 				return ChangeInfo{}, s
 			}
+			directory.recordInputRootAccessListing(ctx)
 			if !childContents.isDeletable(i.subtree.filesystem.hiddenFilesMatcher) {
 				return ChangeInfo{}, StatusErrNotEmpty
 			}

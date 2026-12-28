@@ -337,6 +337,21 @@ message VirtualBuildDirectoryConfiguration {
   // bazel on Windows effectively assumes that the file system is case
   // insensitive, so make sure this is set to true when using the WinFSP.
   bool case_insensitive = 6;
+
+  // When set, runners of this build directory that have
+  // 'record_input_root_accesses' set record which parts of the input
+  // root build actions observe through the virtual file system.
+  InputRootAccessRecordingConfiguration input_root_access_recording = 7;
+}
+
+message InputRootAccessRecordingConfiguration {
+  // The name of the platform property that runners that record input
+  // root accesses add to their platform, with the version of the
+  // recorder as its value (e.g., "v1"). Clients that depend on the
+  // records place this property in the platform of their actions, so
+  // that those actions are only executed by runners that record them,
+  // by a recorder of the version they expect.
+  string platform_property_name = 1;
 }
 
 message RunnerConfiguration {
@@ -428,6 +443,24 @@ message RunnerConfiguration {
   // directory. This should typically be set to the primary group of the
   // user that is used by bb_runner to run actions.
   uint32 build_directory_owner_group_id = 16;
+
+  // Record which parts of the input root build actions observe through
+  // the virtual file system, and attach the record to the ActionResult
+  // as a buildbarn.inputrootaccess.RecordReference message in the
+  // auxiliary metadata of its ExecutedActionMetadata. The record
+  // itself is stored in the Content Addressable Storage.
+  //
+  // This requires the build directory to have
+  // 'input_root_access_recording' set. The platform property that it
+  // names is added to the platform of this runner.
+  //
+  // The record is taken once the runner reports that the action has
+  // finished. Anything the action started that is still running at
+  // that point may access the input root without this being recorded.
+  // It is therefore strongly recommended to enable bb_runner's
+  // 'clean_process_table' option, or to use a runner that otherwise
+  // ensures that nothing of an action outlives it.
+  bool record_input_root_accesses = 17;
 }
 
 message CompletedActionLoggingConfiguration {
