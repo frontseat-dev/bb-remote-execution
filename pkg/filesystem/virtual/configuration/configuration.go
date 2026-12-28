@@ -28,6 +28,7 @@ type Mount interface {
 }
 
 type fuseMount struct {
+	inputCache      *FUSEInputCache
 	mountPath       string
 	configuration   *pb.FUSEMountConfiguration
 	handleAllocator *virtual.FUSEStatefulHandleAllocator

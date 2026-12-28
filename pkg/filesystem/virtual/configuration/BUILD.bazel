@@ -5,6 +5,8 @@ go_library(
     srcs = [
         "attribute_caching_duration.go",
         "configuration.go",
+        "input_cache_disabled.go",
+        "input_cache_linux.go",
         "fuse_mount_disabled.go",
         "fuse_mount_enabled.go",
         "nfsv4_mount_darwin.go",

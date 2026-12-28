@@ -85,15 +85,16 @@ func (m *fuseMount) Expose(terminationGroup program.Group, rootDirectory virtual
 		return status.Error(codes.InvalidArgument, "Invalid mount method")
 	}
 
+	raw := fuse.NewSimpleRawFileSystem(rootDirectory, m.handleAllocator.RegisterRemovalNotifier, authenticator)
+	if m.inputCache != nil {
+		// Linux disallows writeback caching and passthrough on the same mount.
+		mountOptions.ExtraCapabilities &^= go_fuse.CAP_WRITEBACK_CACHE
+	}
 	server, err := go_fuse.NewServer(
 		fuse.NewConcreteRawFileSystem(
 			fuse.NewMetricsRawFileSystem(
 				fuse.NewDefaultAttributesInjectingRawFileSystem(
-					fuse.NewSimpleRawFileSystem(
-						rootDirectory,
-						m.handleAllocator.RegisterRemovalNotifier,
-						authenticator,
-					),
+					raw,
 					directoryEntryValidity,
 					inodeAttributeValidity,
 					&go_fuse.Attr{
@@ -113,6 +114,9 @@ func (m *fuseMount) Expose(terminationGroup program.Group, rootDirectory virtual
 	}
 	// TODO: Run this as part of the program.Group, so that it gets
 	// cleaned up upon shutdown.
+	if m.inputCache != nil {
+		m.inputCache.enable(raw, server)
+	}
 	go server.Serve()
 
 	// Adjust configuration options that can only be set after the

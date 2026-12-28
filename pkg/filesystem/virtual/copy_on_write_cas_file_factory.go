@@ -408,6 +408,9 @@ func (f *copyOnWriteCASFile) VirtualOpenNamedAttributes(ctx context.Context, cre
 
 func (f *copyOnWriteCASFile) VirtualApply(data any) bool {
 	switch p := data.(type) {
+	case *ApplyImmutableInput:
+		// Even before the first write, future reads can observe changes.
+		return false
 	case *ApplyGetInitialCASFile:
 		p.Digest = f.digest
 		p.IsExecutable = f.initialIsExecutable

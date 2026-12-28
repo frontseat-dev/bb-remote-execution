@@ -155,8 +155,11 @@ type ApplicationConfiguration struct {
 	// generating excessive log volume and JSON marshaling overhead on
 	// high-throughput workers.
 	LogActionsAndResults bool `protobuf:"varint,32,opt,name=log_actions_and_results,json=logActionsAndResults,proto3" json:"log_actions_and_results,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Optional process-wide Linux FUSE passthrough for immutable CAS
+	// files on recorded mounts without input root changes.
+	FuseInputCache *FUSEInputCacheConfiguration `protobuf:"bytes,33,opt,name=fuse_input_cache,json=fuseInputCache,proto3" json:"fuse_input_cache,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ApplicationConfiguration) Reset() {
@@ -294,6 +297,75 @@ func (x *ApplicationConfiguration) GetLogActionsAndResults() bool {
 	return false
 }
 
+func (x *ApplicationConfiguration) GetFuseInputCache() *FUSEInputCacheConfiguration {
+	if x != nil {
+		return x.FuseInputCache
+	}
+	return nil
+}
+
+type FUSEInputCacheConfiguration struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Private, existing local directory outside every action root.
+	// The worker exclusively owns its bb-fuse-inputs child.
+	Directory        string `protobuf:"bytes,1,opt,name=directory,proto3" json:"directory,omitempty"`
+	MaximumSizeBytes int64  `protobuf:"varint,2,opt,name=maximum_size_bytes,json=maximumSizeBytes,proto3" json:"maximum_size_bytes,omitempty"`
+	MaximumFileCount int32  `protobuf:"varint,3,opt,name=maximum_file_count,json=maximumFileCount,proto3" json:"maximum_file_count,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *FUSEInputCacheConfiguration) Reset() {
+	*x = FUSEInputCacheConfiguration{}
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FUSEInputCacheConfiguration) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FUSEInputCacheConfiguration) ProtoMessage() {}
+
+func (x *FUSEInputCacheConfiguration) ProtoReflect() protoreflect.Message {
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FUSEInputCacheConfiguration.ProtoReflect.Descriptor instead.
+func (*FUSEInputCacheConfiguration) Descriptor() ([]byte, []int) {
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FUSEInputCacheConfiguration) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+func (x *FUSEInputCacheConfiguration) GetMaximumSizeBytes() int64 {
+	if x != nil {
+		return x.MaximumSizeBytes
+	}
+	return 0
+}
+
+func (x *FUSEInputCacheConfiguration) GetMaximumFileCount() int32 {
+	if x != nil {
+		return x.MaximumFileCount
+	}
+	return 0
+}
+
 type BuildDirectoryConfiguration struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Backend:
@@ -340,7 +412,7 @@ type BuildDirectoryConfiguration struct {
 
 func (x *BuildDirectoryConfiguration) Reset() {
 	*x = BuildDirectoryConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[1]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +424,7 @@ func (x *BuildDirectoryConfiguration) String() string {
 func (*BuildDirectoryConfiguration) ProtoMessage() {}
 
 func (x *BuildDirectoryConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[1]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +437,7 @@ func (x *BuildDirectoryConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildDirectoryConfiguration.ProtoReflect.Descriptor instead.
 func (*BuildDirectoryConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{1}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *BuildDirectoryConfiguration) GetBackend() isBuildDirectoryConfiguration_Backend {
@@ -456,7 +528,7 @@ type FixedActionDirectoryConfiguration struct {
 
 func (x *FixedActionDirectoryConfiguration) Reset() {
 	*x = FixedActionDirectoryConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[2]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -468,7 +540,7 @@ func (x *FixedActionDirectoryConfiguration) String() string {
 func (*FixedActionDirectoryConfiguration) ProtoMessage() {}
 
 func (x *FixedActionDirectoryConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[2]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -481,7 +553,7 @@ func (x *FixedActionDirectoryConfiguration) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use FixedActionDirectoryConfiguration.ProtoReflect.Descriptor instead.
 func (*FixedActionDirectoryConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{2}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FixedActionDirectoryConfiguration) GetName() string {
@@ -518,7 +590,7 @@ type NativeBuildDirectoryConfiguration struct {
 
 func (x *NativeBuildDirectoryConfiguration) Reset() {
 	*x = NativeBuildDirectoryConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[3]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -530,7 +602,7 @@ func (x *NativeBuildDirectoryConfiguration) String() string {
 func (*NativeBuildDirectoryConfiguration) ProtoMessage() {}
 
 func (x *NativeBuildDirectoryConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[3]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -543,7 +615,7 @@ func (x *NativeBuildDirectoryConfiguration) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use NativeBuildDirectoryConfiguration.ProtoReflect.Descriptor instead.
 func (*NativeBuildDirectoryConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{3}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *NativeBuildDirectoryConfiguration) GetBuildDirectoryPath() string {
@@ -680,7 +752,7 @@ type VirtualBuildDirectoryConfiguration struct {
 
 func (x *VirtualBuildDirectoryConfiguration) Reset() {
 	*x = VirtualBuildDirectoryConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[4]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +764,7 @@ func (x *VirtualBuildDirectoryConfiguration) String() string {
 func (*VirtualBuildDirectoryConfiguration) ProtoMessage() {}
 
 func (x *VirtualBuildDirectoryConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[4]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +777,7 @@ func (x *VirtualBuildDirectoryConfiguration) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use VirtualBuildDirectoryConfiguration.ProtoReflect.Descriptor instead.
 func (*VirtualBuildDirectoryConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{4}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *VirtualBuildDirectoryConfiguration) GetMount() *virtual.MountConfiguration {
@@ -781,7 +853,7 @@ type InputRootChangesConfiguration struct {
 
 func (x *InputRootChangesConfiguration) Reset() {
 	*x = InputRootChangesConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[5]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +865,7 @@ func (x *InputRootChangesConfiguration) String() string {
 func (*InputRootChangesConfiguration) ProtoMessage() {}
 
 func (x *InputRootChangesConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[5]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,7 +878,7 @@ func (x *InputRootChangesConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRootChangesConfiguration.ProtoReflect.Descriptor instead.
 func (*InputRootChangesConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{5}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *InputRootChangesConfiguration) GetPlatformPropertyName() string {
@@ -831,7 +903,7 @@ type InputRootAccessRecordingConfiguration struct {
 
 func (x *InputRootAccessRecordingConfiguration) Reset() {
 	*x = InputRootAccessRecordingConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[6]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +915,7 @@ func (x *InputRootAccessRecordingConfiguration) String() string {
 func (*InputRootAccessRecordingConfiguration) ProtoMessage() {}
 
 func (x *InputRootAccessRecordingConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[6]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +928,7 @@ func (x *InputRootAccessRecordingConfiguration) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use InputRootAccessRecordingConfiguration.ProtoReflect.Descriptor instead.
 func (*InputRootAccessRecordingConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{6}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InputRootAccessRecordingConfiguration) GetPlatformPropertyName() string {
@@ -957,7 +1029,7 @@ type RunnerConfiguration struct {
 
 func (x *RunnerConfiguration) Reset() {
 	*x = RunnerConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[7]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -969,7 +1041,7 @@ func (x *RunnerConfiguration) String() string {
 func (*RunnerConfiguration) ProtoMessage() {}
 
 func (x *RunnerConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[7]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -982,7 +1054,7 @@ func (x *RunnerConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunnerConfiguration.ProtoReflect.Descriptor instead.
 func (*RunnerConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{7}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *RunnerConfiguration) GetEndpoint() *grpc.ClientConfiguration {
@@ -1108,7 +1180,7 @@ type CompletedActionLoggingConfiguration struct {
 
 func (x *CompletedActionLoggingConfiguration) Reset() {
 	*x = CompletedActionLoggingConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[8]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1120,7 +1192,7 @@ func (x *CompletedActionLoggingConfiguration) String() string {
 func (*CompletedActionLoggingConfiguration) ProtoMessage() {}
 
 func (x *CompletedActionLoggingConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[8]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1133,7 +1205,7 @@ func (x *CompletedActionLoggingConfiguration) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use CompletedActionLoggingConfiguration.ProtoReflect.Descriptor instead.
 func (*CompletedActionLoggingConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{8}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CompletedActionLoggingConfiguration) GetClient() *grpc.ClientConfiguration {
@@ -1222,7 +1294,7 @@ type PrefetchingConfiguration struct {
 
 func (x *PrefetchingConfiguration) Reset() {
 	*x = PrefetchingConfiguration{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[9]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1234,7 +1306,7 @@ func (x *PrefetchingConfiguration) String() string {
 func (*PrefetchingConfiguration) ProtoMessage() {}
 
 func (x *PrefetchingConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[9]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1247,7 +1319,7 @@ func (x *PrefetchingConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrefetchingConfiguration.ProtoReflect.Descriptor instead.
 func (*PrefetchingConfiguration) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{9}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PrefetchingConfiguration) GetFileSystemAccessCache() *blobstore.BlobAccessConfiguration {
@@ -1299,7 +1371,7 @@ type HttpExecutionTimeoutCompensator struct {
 
 func (x *HttpExecutionTimeoutCompensator) Reset() {
 	*x = HttpExecutionTimeoutCompensator{}
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[10]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1311,7 +1383,7 @@ func (x *HttpExecutionTimeoutCompensator) String() string {
 func (*HttpExecutionTimeoutCompensator) ProtoMessage() {}
 
 func (x *HttpExecutionTimeoutCompensator) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[10]
+	mi := &file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1324,7 +1396,7 @@ func (x *HttpExecutionTimeoutCompensator) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpExecutionTimeoutCompensator.ProtoReflect.Descriptor instead.
 func (*HttpExecutionTimeoutCompensator) Descriptor() ([]byte, []int) {
-	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{10}
+	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HttpExecutionTimeoutCompensator) GetHttpClient() *client.Configuration {
@@ -1352,8 +1424,7 @@ var File_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_wor
 
 const file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDesc = "" +
 	"\n" +
-	"Zgithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/bb_worker/bb_worker.proto\x12!buildbarn.configuration.bb_worker\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1aNgithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/cas/cas.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aagithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/virtual/virtual.proto\x1aTgithub.com/buildbarn/bb-remote-execution/pkg/proto/resourceusage/resourceusage.proto\x1aQgithub.com/buildbarn/bb-storage/pkg/proto/configuration/blobstore/blobstore.proto\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aPgithub.com/buildbarn/bb-storage/pkg/proto/configuration/http/client/client.proto\x1a\x1egoogle/protobuf/duration.proto\"\xb5\n" +
-	"\n" +
+	"Zgithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/bb_worker/bb_worker.proto\x12!buildbarn.configuration.bb_worker\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1aNgithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/cas/cas.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aagithub.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/virtual/virtual.proto\x1aTgithub.com/buildbarn/bb-remote-execution/pkg/proto/resourceusage/resourceusage.proto\x1aQgithub.com/buildbarn/bb-storage/pkg/proto/configuration/blobstore/blobstore.proto\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aPgithub.com/buildbarn/bb-storage/pkg/proto/configuration/http/client/client.proto\x1a\x1egoogle/protobuf/duration.proto\"\x9f\v\n" +
 	"\x18ApplicationConfiguration\x12W\n" +
 	"\tblobstore\x18\x01 \x01(\v29.buildbarn.configuration.blobstore.BlobstoreConfigurationR\tblobstore\x12\x1d\n" +
 	"\n" +
@@ -1370,8 +1441,13 @@ const file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_w
 	"\"force_upload_trees_and_directories\x18\x1b \x01(\bR\x1eforceUploadTreesAndDirectories\x12<\n" +
 	"\x1ainput_download_concurrency\x18\x1c \x01(\x03R\x18inputDownloadConcurrency\x12\x91\x01\n" +
 	"#http_execution_timeout_compensators\x18\x1e \x03(\v2B.buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensatorR httpExecutionTimeoutCompensators\x125\n" +
-	"\x17log_actions_and_results\x18  \x01(\bR\x14logActionsAndResultsJ\x04\b\t\x10\n" +
-	"J\x04\b\f\x10\rJ\x04\b\x10\x10\x11J\x04\b\x12\x10\x13J\x04\b\x15\x10\x16J\x04\b\x1d\x10\x1eJ\x04\b\x1f\x10 \"\x89\x04\n" +
+	"\x17log_actions_and_results\x18  \x01(\bR\x14logActionsAndResults\x12h\n" +
+	"\x10fuse_input_cache\x18! \x01(\v2>.buildbarn.configuration.bb_worker.FUSEInputCacheConfigurationR\x0efuseInputCacheJ\x04\b\t\x10\n" +
+	"J\x04\b\f\x10\rJ\x04\b\x10\x10\x11J\x04\b\x12\x10\x13J\x04\b\x15\x10\x16J\x04\b\x1d\x10\x1eJ\x04\b\x1f\x10 \"\x97\x01\n" +
+	"\x1bFUSEInputCacheConfiguration\x12\x1c\n" +
+	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12,\n" +
+	"\x12maximum_size_bytes\x18\x02 \x01(\x03R\x10maximumSizeBytes\x12,\n" +
+	"\x12maximum_file_count\x18\x03 \x01(\x05R\x10maximumFileCount\"\x89\x04\n" +
 	"\x1bBuildDirectoryConfiguration\x12^\n" +
 	"\x06native\x18\x01 \x01(\v2D.buildbarn.configuration.bb_worker.NativeBuildDirectoryConfigurationH\x00R\x06native\x12a\n" +
 	"\avirtual\x18\x02 \x01(\v2E.buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfigurationH\x00R\avirtual\x12P\n" +
@@ -1456,69 +1532,71 @@ func file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_wo
 	return file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDescData
 }
 
-var file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_goTypes = []any{
 	(*ApplicationConfiguration)(nil),                    // 0: buildbarn.configuration.bb_worker.ApplicationConfiguration
-	(*BuildDirectoryConfiguration)(nil),                 // 1: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration
-	(*FixedActionDirectoryConfiguration)(nil),           // 2: buildbarn.configuration.bb_worker.FixedActionDirectoryConfiguration
-	(*NativeBuildDirectoryConfiguration)(nil),           // 3: buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration
-	(*VirtualBuildDirectoryConfiguration)(nil),          // 4: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration
-	(*InputRootChangesConfiguration)(nil),               // 5: buildbarn.configuration.bb_worker.InputRootChangesConfiguration
-	(*InputRootAccessRecordingConfiguration)(nil),       // 6: buildbarn.configuration.bb_worker.InputRootAccessRecordingConfiguration
-	(*RunnerConfiguration)(nil),                         // 7: buildbarn.configuration.bb_worker.RunnerConfiguration
-	(*CompletedActionLoggingConfiguration)(nil),         // 8: buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration
-	(*PrefetchingConfiguration)(nil),                    // 9: buildbarn.configuration.bb_worker.PrefetchingConfiguration
-	(*HttpExecutionTimeoutCompensator)(nil),             // 10: buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator
-	nil,                                                 // 11: buildbarn.configuration.bb_worker.RunnerConfiguration.WorkerIdEntry
-	nil,                                                 // 12: buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry
-	nil,                                                 // 13: buildbarn.configuration.bb_worker.RunnerConfiguration.EnvironmentVariablesEntry
-	(*blobstore.BlobstoreConfiguration)(nil),            // 14: buildbarn.configuration.blobstore.BlobstoreConfiguration
-	(*grpc.ClientConfiguration)(nil),                    // 15: buildbarn.configuration.grpc.ClientConfiguration
-	(*global.Configuration)(nil),                        // 16: buildbarn.configuration.global.Configuration
-	(*filesystem.FilePoolConfiguration)(nil),            // 17: buildbarn.configuration.filesystem.FilePoolConfiguration
-	(*cas.CachingDirectoryFetcherConfiguration)(nil),    // 18: buildbarn.configuration.cas.CachingDirectoryFetcherConfiguration
-	(eviction.CacheReplacementPolicy)(0),                // 19: buildbarn.configuration.eviction.CacheReplacementPolicy
-	(*virtual.MountConfiguration)(nil),                  // 20: buildbarn.configuration.filesystem.virtual.MountConfiguration
-	(*durationpb.Duration)(nil),                         // 21: google.protobuf.Duration
-	(*v2.Platform)(nil),                                 // 22: build.bazel.remote.execution.v2.Platform
-	(*blobstore.BlobAccessConfiguration)(nil),           // 23: buildbarn.configuration.blobstore.BlobAccessConfiguration
-	(*client.Configuration)(nil),                        // 24: buildbarn.configuration.http.client.Configuration
-	(*resourceusage.MonetaryResourceUsage_Expense)(nil), // 25: buildbarn.resourceusage.MonetaryResourceUsage.Expense
+	(*FUSEInputCacheConfiguration)(nil),                 // 1: buildbarn.configuration.bb_worker.FUSEInputCacheConfiguration
+	(*BuildDirectoryConfiguration)(nil),                 // 2: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration
+	(*FixedActionDirectoryConfiguration)(nil),           // 3: buildbarn.configuration.bb_worker.FixedActionDirectoryConfiguration
+	(*NativeBuildDirectoryConfiguration)(nil),           // 4: buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration
+	(*VirtualBuildDirectoryConfiguration)(nil),          // 5: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration
+	(*InputRootChangesConfiguration)(nil),               // 6: buildbarn.configuration.bb_worker.InputRootChangesConfiguration
+	(*InputRootAccessRecordingConfiguration)(nil),       // 7: buildbarn.configuration.bb_worker.InputRootAccessRecordingConfiguration
+	(*RunnerConfiguration)(nil),                         // 8: buildbarn.configuration.bb_worker.RunnerConfiguration
+	(*CompletedActionLoggingConfiguration)(nil),         // 9: buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration
+	(*PrefetchingConfiguration)(nil),                    // 10: buildbarn.configuration.bb_worker.PrefetchingConfiguration
+	(*HttpExecutionTimeoutCompensator)(nil),             // 11: buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator
+	nil,                                                 // 12: buildbarn.configuration.bb_worker.RunnerConfiguration.WorkerIdEntry
+	nil,                                                 // 13: buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry
+	nil,                                                 // 14: buildbarn.configuration.bb_worker.RunnerConfiguration.EnvironmentVariablesEntry
+	(*blobstore.BlobstoreConfiguration)(nil),            // 15: buildbarn.configuration.blobstore.BlobstoreConfiguration
+	(*grpc.ClientConfiguration)(nil),                    // 16: buildbarn.configuration.grpc.ClientConfiguration
+	(*global.Configuration)(nil),                        // 17: buildbarn.configuration.global.Configuration
+	(*filesystem.FilePoolConfiguration)(nil),            // 18: buildbarn.configuration.filesystem.FilePoolConfiguration
+	(*cas.CachingDirectoryFetcherConfiguration)(nil),    // 19: buildbarn.configuration.cas.CachingDirectoryFetcherConfiguration
+	(eviction.CacheReplacementPolicy)(0),                // 20: buildbarn.configuration.eviction.CacheReplacementPolicy
+	(*virtual.MountConfiguration)(nil),                  // 21: buildbarn.configuration.filesystem.virtual.MountConfiguration
+	(*durationpb.Duration)(nil),                         // 22: google.protobuf.Duration
+	(*v2.Platform)(nil),                                 // 23: build.bazel.remote.execution.v2.Platform
+	(*blobstore.BlobAccessConfiguration)(nil),           // 24: buildbarn.configuration.blobstore.BlobAccessConfiguration
+	(*client.Configuration)(nil),                        // 25: buildbarn.configuration.http.client.Configuration
+	(*resourceusage.MonetaryResourceUsage_Expense)(nil), // 26: buildbarn.resourceusage.MonetaryResourceUsage.Expense
 }
 var file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_depIdxs = []int32{
-	14, // 0: buildbarn.configuration.bb_worker.ApplicationConfiguration.blobstore:type_name -> buildbarn.configuration.blobstore.BlobstoreConfiguration
-	15, // 1: buildbarn.configuration.bb_worker.ApplicationConfiguration.scheduler:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	16, // 2: buildbarn.configuration.bb_worker.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
-	1,  // 3: buildbarn.configuration.bb_worker.ApplicationConfiguration.build_directories:type_name -> buildbarn.configuration.bb_worker.BuildDirectoryConfiguration
-	17, // 4: buildbarn.configuration.bb_worker.ApplicationConfiguration.file_pool:type_name -> buildbarn.configuration.filesystem.FilePoolConfiguration
-	8,  // 5: buildbarn.configuration.bb_worker.ApplicationConfiguration.completed_action_loggers:type_name -> buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration
-	18, // 6: buildbarn.configuration.bb_worker.ApplicationConfiguration.directory_cache:type_name -> buildbarn.configuration.cas.CachingDirectoryFetcherConfiguration
-	9,  // 7: buildbarn.configuration.bb_worker.ApplicationConfiguration.prefetching:type_name -> buildbarn.configuration.bb_worker.PrefetchingConfiguration
-	10, // 8: buildbarn.configuration.bb_worker.ApplicationConfiguration.http_execution_timeout_compensators:type_name -> buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator
-	3,  // 9: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.native:type_name -> buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration
-	4,  // 10: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.virtual:type_name -> buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration
-	7,  // 11: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.runners:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration
-	2,  // 12: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.fixed_action_directory:type_name -> buildbarn.configuration.bb_worker.FixedActionDirectoryConfiguration
-	19, // 13: buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration.cache_replacement_policy:type_name -> buildbarn.configuration.eviction.CacheReplacementPolicy
-	20, // 14: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.mount:type_name -> buildbarn.configuration.filesystem.virtual.MountConfiguration
-	21, // 15: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.maximum_execution_timeout_compensation:type_name -> google.protobuf.Duration
-	21, // 16: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.maximum_writable_file_upload_delay:type_name -> google.protobuf.Duration
-	6,  // 17: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.input_root_access_recording:type_name -> buildbarn.configuration.bb_worker.InputRootAccessRecordingConfiguration
-	5,  // 18: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.input_root_changes:type_name -> buildbarn.configuration.bb_worker.InputRootChangesConfiguration
-	15, // 19: buildbarn.configuration.bb_worker.RunnerConfiguration.endpoint:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	22, // 20: buildbarn.configuration.bb_worker.RunnerConfiguration.platform:type_name -> build.bazel.remote.execution.v2.Platform
-	11, // 21: buildbarn.configuration.bb_worker.RunnerConfiguration.worker_id:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.WorkerIdEntry
-	12, // 22: buildbarn.configuration.bb_worker.RunnerConfiguration.costs_per_second:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry
-	13, // 23: buildbarn.configuration.bb_worker.RunnerConfiguration.environment_variables:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.EnvironmentVariablesEntry
-	15, // 24: buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	23, // 25: buildbarn.configuration.bb_worker.PrefetchingConfiguration.file_system_access_cache:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	24, // 26: buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator.http_client:type_name -> buildbarn.configuration.http.client.Configuration
-	25, // 27: buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry.value:type_name -> buildbarn.resourceusage.MonetaryResourceUsage.Expense
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	15, // 0: buildbarn.configuration.bb_worker.ApplicationConfiguration.blobstore:type_name -> buildbarn.configuration.blobstore.BlobstoreConfiguration
+	16, // 1: buildbarn.configuration.bb_worker.ApplicationConfiguration.scheduler:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	17, // 2: buildbarn.configuration.bb_worker.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
+	2,  // 3: buildbarn.configuration.bb_worker.ApplicationConfiguration.build_directories:type_name -> buildbarn.configuration.bb_worker.BuildDirectoryConfiguration
+	18, // 4: buildbarn.configuration.bb_worker.ApplicationConfiguration.file_pool:type_name -> buildbarn.configuration.filesystem.FilePoolConfiguration
+	9,  // 5: buildbarn.configuration.bb_worker.ApplicationConfiguration.completed_action_loggers:type_name -> buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration
+	19, // 6: buildbarn.configuration.bb_worker.ApplicationConfiguration.directory_cache:type_name -> buildbarn.configuration.cas.CachingDirectoryFetcherConfiguration
+	10, // 7: buildbarn.configuration.bb_worker.ApplicationConfiguration.prefetching:type_name -> buildbarn.configuration.bb_worker.PrefetchingConfiguration
+	11, // 8: buildbarn.configuration.bb_worker.ApplicationConfiguration.http_execution_timeout_compensators:type_name -> buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator
+	1,  // 9: buildbarn.configuration.bb_worker.ApplicationConfiguration.fuse_input_cache:type_name -> buildbarn.configuration.bb_worker.FUSEInputCacheConfiguration
+	4,  // 10: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.native:type_name -> buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration
+	5,  // 11: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.virtual:type_name -> buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration
+	8,  // 12: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.runners:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration
+	3,  // 13: buildbarn.configuration.bb_worker.BuildDirectoryConfiguration.fixed_action_directory:type_name -> buildbarn.configuration.bb_worker.FixedActionDirectoryConfiguration
+	20, // 14: buildbarn.configuration.bb_worker.NativeBuildDirectoryConfiguration.cache_replacement_policy:type_name -> buildbarn.configuration.eviction.CacheReplacementPolicy
+	21, // 15: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.mount:type_name -> buildbarn.configuration.filesystem.virtual.MountConfiguration
+	22, // 16: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.maximum_execution_timeout_compensation:type_name -> google.protobuf.Duration
+	22, // 17: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.maximum_writable_file_upload_delay:type_name -> google.protobuf.Duration
+	7,  // 18: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.input_root_access_recording:type_name -> buildbarn.configuration.bb_worker.InputRootAccessRecordingConfiguration
+	6,  // 19: buildbarn.configuration.bb_worker.VirtualBuildDirectoryConfiguration.input_root_changes:type_name -> buildbarn.configuration.bb_worker.InputRootChangesConfiguration
+	16, // 20: buildbarn.configuration.bb_worker.RunnerConfiguration.endpoint:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	23, // 21: buildbarn.configuration.bb_worker.RunnerConfiguration.platform:type_name -> build.bazel.remote.execution.v2.Platform
+	12, // 22: buildbarn.configuration.bb_worker.RunnerConfiguration.worker_id:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.WorkerIdEntry
+	13, // 23: buildbarn.configuration.bb_worker.RunnerConfiguration.costs_per_second:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry
+	14, // 24: buildbarn.configuration.bb_worker.RunnerConfiguration.environment_variables:type_name -> buildbarn.configuration.bb_worker.RunnerConfiguration.EnvironmentVariablesEntry
+	16, // 25: buildbarn.configuration.bb_worker.CompletedActionLoggingConfiguration.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	24, // 26: buildbarn.configuration.bb_worker.PrefetchingConfiguration.file_system_access_cache:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	25, // 27: buildbarn.configuration.bb_worker.HttpExecutionTimeoutCompensator.http_client:type_name -> buildbarn.configuration.http.client.Configuration
+	26, // 28: buildbarn.configuration.bb_worker.RunnerConfiguration.CostsPerSecondEntry.value:type_name -> buildbarn.resourceusage.MonetaryResourceUsage.Expense
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() {
@@ -1528,7 +1606,7 @@ func file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_wo
 	if File_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto != nil {
 		return
 	}
-	file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[1].OneofWrappers = []any{
+	file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_msgTypes[2].OneofWrappers = []any{
 		(*BuildDirectoryConfiguration_Native)(nil),
 		(*BuildDirectoryConfiguration_Virtual)(nil),
 	}
@@ -1538,7 +1616,7 @@ func file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_wo
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDesc), len(file_github_com_buildbarn_bb_remote_execution_pkg_proto_configuration_bb_worker_bb_worker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

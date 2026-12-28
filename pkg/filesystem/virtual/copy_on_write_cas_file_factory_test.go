@@ -376,6 +376,7 @@ func TestCopyOnWriteCASFileSetAttributes(t *testing.T) {
 		e := newCopyOnWriteTest(t, 10, 1000)
 		blobDigest := e.provide(copyOnWriteTestContents)
 		leaf := e.casFileFactory.LookupFile(blobDigest, false, nil)
+		require.False(t, leaf.VirtualApply(&virtual.ApplyImmutableInput{}))
 		var before, after virtual.Attributes
 		leaf.VirtualGetAttributes(e.ctx, virtual.AttributesMaskChangeID, &before)
 		require.Equal(t, virtual.StatusOK, leaf.VirtualSetAttributes(e.ctx, (&virtual.Attributes{}).SetPermissions(virtual.PermissionsRead|virtual.PermissionsExecute), virtual.AttributesMaskChangeID, &after))

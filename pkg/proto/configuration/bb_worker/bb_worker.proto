@@ -183,6 +183,18 @@ message ApplicationConfiguration {
   // generating excessive log volume and JSON marshaling overhead on
   // high-throughput workers.
   bool log_actions_and_results = 32;
+
+  // Optional process-wide Linux FUSE passthrough for immutable CAS
+  // files on recorded mounts without input root changes.
+  FUSEInputCacheConfiguration fuse_input_cache = 33;
+}
+
+message FUSEInputCacheConfiguration {
+  // Private, existing local directory outside every action root.
+  // The worker exclusively owns its bb-fuse-inputs child.
+  string directory = 1;
+  int64 maximum_size_bytes = 2;
+  int32 maximum_file_count = 3;
 }
 
 message BuildDirectoryConfiguration {

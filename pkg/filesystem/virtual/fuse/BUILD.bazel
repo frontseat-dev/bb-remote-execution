@@ -7,6 +7,8 @@ go_library(
         "authenticator.go",
         "default_attributes_injecting_raw_file_system.go",
         "in_header_authenticator.go",
+        "input_cache_linux.go",
+        "passthrough_linux.go",
         "metrics_raw_file_system.go",
         "raw_file_system.go",
         "simple_raw_file_system.go",
@@ -76,6 +78,7 @@ go_library(
             "//pkg/filesystem/virtual",
             "@com_github_buildbarn_bb_storage//pkg/auth",
             "@com_github_buildbarn_bb_storage//pkg/clock",
+            "@com_github_buildbarn_bb_storage//pkg/digest",
             "@com_github_buildbarn_bb_storage//pkg/filesystem",
             "@com_github_buildbarn_bb_storage//pkg/filesystem/path",
             "@com_github_buildbarn_bb_storage//pkg/jmespath",
@@ -176,4 +179,16 @@ go_test(
         ],
         "//conditions:default": [],
     }),
+)
+
+go_test(
+    name = "input_cache_test",
+    srcs = ["input_cache_linux_test.go", "passthrough_linux_test.go"],
+    embed = [":fuse"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//pkg/filesystem/virtual",
+        "@com_github_buildbarn_bb_storage//pkg/digest",
+        "@com_github_hanwen_go_fuse_v2//fuse",
+    ],
 )

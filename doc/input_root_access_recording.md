@@ -76,3 +76,38 @@ rejects a fixed name together with `forceUnstableBuildDirectoryNames`.
 An existing action directory prevents execution until cleanup succeeds.
 
 For generators that edit their inputs, see [Input root changes](input_root_changes.md).
+
+## Optional Linux FUSE input cache
+
+To share verified immutable input files across read-only recording slots,
+add this field at the top level of the worker configuration.
+
+```json
+{
+  "fuseInputCache": {
+    "directory": "/backing",
+    "maximumSizeBytes": 4294967296,
+    "maximumFileCount": 150000
+  }
+}
+```
+
+Use an absolute, clean path to an existing local directory owned by the
+worker. Keep it outside all action roots, accessible only to the worker,
+and on a filesystem supported by Linux FUSE passthrough. The worker
+exclusively owns the private child directory `bb-fuse-inputs`. On startup
+it locks the directory and removes old cache files. Never put other
+data there. The byte limit counts logical file contents. Budget additional
+space for filesystem overhead and any separate chunk cache.
+
+The first open reads and verifies the entire blob. Other slots may reuse
+that file for the same instance and digest. Open files and in-progress
+downloads count toward both limits. Only idle files are evicted. A file
+that cannot fit uses ordinary FUSE reads. File lookup and recording still
+go through the virtual filesystem.
+
+Leave the setting absent to retain writeback caching. Enabling it disables
+writeback caching on the selected mounts because Linux cannot combine the
+two modes. If the kernel lacks passthrough or refuses backing registration,
+the mount uses ordinary reads with writeback still disabled. Writable input
+mounts and native workers do not use this cache.

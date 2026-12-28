@@ -92,7 +92,13 @@ type leafEntry struct {
 	nLookup uint64
 }
 
+type inputPassthrough interface {
+	open(context.Context, uint64, virtual.Leaf, *fuse.OpenOut) fuse.Status
+	release(uint64)
+}
+
 type simpleRawFileSystem struct {
+	inputs                   inputPassthrough
 	removalNotifierRegistrar virtual.FUSERemovalNotifierRegistrar
 	authenticator            Authenticator
 
@@ -713,6 +719,15 @@ func (rfs *simpleRawFileSystem) Open(cancel <-chan struct{}, input *fuse.OpenIn,
 		return s
 	}
 
+	if rfs.inputs != nil && shareAccess == virtual.ShareMaskRead {
+		if status := rfs.inputs.open(ctx, input.NodeId, i, out); status != fuse.OK {
+			i.VirtualClose(shareAccess)
+			return status
+		}
+		if out.Fh != 0 {
+			return fuse.OK
+		}
+	}
 	// On Linux, the FUSE driver discards a file's page cache on every
 	// open() unless FOPEN_KEEP_CACHE is set (fs/fuse/file.c,
 	// fuse_open()). As our virtual filesystem does not allow files to
@@ -781,6 +796,9 @@ func (*simpleRawFileSystem) SetLkw(cancel <-chan struct{}, input *fuse.LkIn) fus
 }
 
 func (rfs *simpleRawFileSystem) Release(cancel <-chan struct{}, input *fuse.ReleaseIn) {
+	if rfs.inputs != nil && input.Fh != 0 {
+		rfs.inputs.release(input.NodeId)
+	}
 	rfs.nodeLock.RLock()
 	i := rfs.getLeafLocked(input.NodeId)
 	rfs.nodeLock.RUnlock()

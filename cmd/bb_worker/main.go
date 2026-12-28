@@ -194,6 +194,18 @@ func main() {
 
 		testInfrastructureFailureShutdownState := builder.NewTestInfrastructureFailureShutdownState()
 		var suspendables []re_clock.Suspendable
+		var inputCache *virtual_configuration.FUSEInputCache
+		if cfg := configuration.FuseInputCache; cfg != nil {
+			inputCache, err = virtual_configuration.NewFUSEInputCache(cfg.Directory, int(cfg.MaximumFileCount), cfg.MaximumSizeBytes)
+			if err != nil {
+				return util.StatusWrap(err, "Failed to open FUSE input cache")
+			}
+			// Startup returns while the worker continues to serve.
+			dependenciesGroup.Go(func(ctx context.Context, _, _ program.Group) error {
+				<-ctx.Done()
+				return inputCache.Close()
+			})
+		}
 		for _, buildDirectoryConfiguration := range configuration.BuildDirectories {
 			var virtualBuildDirectory virtual.PrepopulatedDirectory
 			var handleAllocator virtual.StatefulHandleAllocator
@@ -219,6 +231,9 @@ func main() {
 					return util.StatusWrap(err, "Failed to create build directory mount")
 				}
 
+				if inputCache != nil && backend.Virtual.InputRootAccessRecording != nil && backend.Virtual.InputRootChanges == nil {
+					inputCache.Attach(mount)
+				}
 				hiddenFilesPattern := func(s string) bool { return false }
 				if pattern := backend.Virtual.HiddenFilesPattern; pattern != "" {
 					hiddenFilesRegexp, err := regexp.Compile(pattern)

@@ -71,8 +71,14 @@ func (blobAccessCASFile) VirtualAllocate(ctx context.Context, off, size uint64) 
 	return StatusErrWrongType
 }
 
+// ApplyImmutableInput identifies a read-only CAS leaf for FUSE passthrough.
+// Writable files must never expose a backing descriptor through this operation.
+type ApplyImmutableInput struct{ Digest digest.Digest }
+
 func (f *blobAccessCASFile) virtualApplyCommon(data any) bool {
 	switch p := data.(type) {
+	case *ApplyImmutableInput:
+		p.Digest = f.digest
 	case *ApplyUploadFile:
 		// This file is already backed by the Content Addressable
 		// Storage. There is thus no need to upload it once again.
