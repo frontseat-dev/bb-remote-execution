@@ -219,12 +219,18 @@ func main() {
 			switch backend := buildDirectoryConfiguration.Backend.(type) {
 			case *bb_worker.BuildDirectoryConfiguration_Virtual:
 				var mount virtual_configuration.Mount
+				rootCaching, childCaching := virtual_configuration.ShortAttributeCaching, virtual_configuration.LongAttributeCaching
+				if buildDirectoryConfiguration.FixedActionDirectory != nil && backend.Virtual.Mount.GetNfsv4() != nil {
+					// NFSv4 cannot invalidate a previous action's cached names
+					// when the next action immediately reuses the same path.
+					rootCaching, childCaching = virtual_configuration.NoAttributeCaching, virtual_configuration.NoAttributeCaching
+				}
 				mount, handleAllocator, err = virtual_configuration.NewMountFromConfiguration(
 					backend.Virtual.Mount,
 					"bb_worker",
-					/* rootDirectory = */ virtual_configuration.ShortAttributeCaching,
-					/* childDirectories = */ virtual_configuration.LongAttributeCaching,
-					/* leaves = */ virtual_configuration.LongAttributeCaching,
+					rootCaching,
+					childCaching,
+					childCaching,
 					!backend.Virtual.CaseInsensitive,
 				)
 				if err != nil {

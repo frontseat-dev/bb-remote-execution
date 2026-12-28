@@ -6,6 +6,7 @@ package configuration
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -68,13 +69,26 @@ func (m *nfsv4Mount) mount(terminationGroup program.Group, rpcServer *rpcserver.
 	if err != nil {
 		return util.StatusWrap(err, "Failed to create listening socket for NFSv4 server")
 	}
-	// TODO: Run this as part of the program.Group, so that it gets
-	// cleaned up upon shutdown.
+	done := make(chan struct{})
+	stop := func() {
+		sock.Close()
+		<-done
+	}
+	mounted := false
+	defer func() {
+		if !mounted {
+			stop()
+		}
+	}()
 	go func() {
+		defer close(done)
 		for {
 			c, err := sock.Accept()
 			if err != nil {
-				log.Print("Got accept error: ", err)
+				if !errors.Is(err, net.ErrClosed) {
+					log.Print("Got accept error: ", err)
+				}
+				return
 			}
 			go func() {
 				err := rpcServer.HandleConnection(c, c)
@@ -189,12 +203,25 @@ func (m *nfsv4Mount) mount(terminationGroup program.Group, rpcServer *rpcserver.
 		return util.StatusWrap(err, "Mounting NFS volume failed")
 	}
 
-	// Automatically unmount upon shutdown.
+	// Keep serving until the kernel has released the mount.
+	mounted = true
 	terminationGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
 		<-ctx.Done()
-		if err := unix.Unmount(mountPath, 0); err != nil {
+		// A cancelled action may still have a descendant holding its
+		// working directory. Allow a short grace period before revoking
+		// outstanding references to this private NFS volume.
+		err := unix.Unmount(mountPath, 0)
+		for retry := 0; errors.Is(err, unix.EBUSY) && retry < 5; retry++ {
+			time.Sleep(20 * time.Millisecond)
+			err = unix.Unmount(mountPath, 0)
+		}
+		if errors.Is(err, unix.EBUSY) {
+			err = unix.Unmount(mountPath, unix.MNT_FORCE)
+		}
+		if err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOENT) {
 			return util.StatusWrapf(err, "Failed to unmount %#v", mountPath)
 		}
+		stop()
 		return nil
 	})
 	return nil
