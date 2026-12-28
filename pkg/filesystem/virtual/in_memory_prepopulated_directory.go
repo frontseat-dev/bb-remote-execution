@@ -14,6 +14,9 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/filesystem"
 	"github.com/buildbarn/bb-storage/pkg/filesystem/path"
 	"github.com/buildbarn/bb-storage/pkg/util"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // StringMatcher is a function type that has the same signature as
@@ -288,6 +291,10 @@ type inMemoryPrepopulatedDirectory struct {
 	// Set if the directory is part of the initial contents of an
 	// input root whose accesses are recorded.
 	inputRootAccessRecording *inputRootAccessRecordingState
+
+	// Set if the directory is part of an input root whose changes
+	// are recorded, as it was when recording started.
+	inputRootChanges *inputRootChangesState
 }
 
 // NewInMemoryPrepopulatedDirectory creates a new PrepopulatedDirectory
@@ -314,8 +321,47 @@ func (i *inMemoryPrepopulatedDirectory) getContents() (*inMemoryDirectoryContent
 		if s := i.inputRootAccessRecording; s != nil {
 			s.start(&i.contents)
 		}
+		if s := i.inputRootChanges; s != nil {
+			s.start(&i.contents)
+		}
 	}
 	return &i.contents, nil
+}
+
+// RecordInputRootChanges causes the changes that are made to this
+// directory and its descendants to be recorded, considering the
+// directory's current contents to be the initial contents of an input
+// root.
+func (i *inMemoryPrepopulatedDirectory) RecordInputRootChanges(recorder *InputRootChangesRecorder) error {
+	i.lock.Lock()
+	defer i.lock.Unlock()
+
+	if _, err := i.getContents(); err != nil {
+		return err
+	}
+	if i.inputRootChanges != nil {
+		return status.Error(codes.FailedPrecondition, "Changes to this directory are already being recorded")
+	}
+	if err := recorder.attach(i); err != nil {
+		return err
+	}
+	i.startRecordingInputRootChanges(&inputRootChangesState{})
+	return nil
+}
+
+// startRecordingInputRootChanges keeps the children of the directory
+// as its initial children, and those of each of its descendants whose
+// contents are loaded. Those of a directory whose contents are not
+// loaded yet are kept when they are. The caller must hold the
+// directory's lock.
+func (i *inMemoryPrepopulatedDirectory) startRecordingInputRootChanges(s *inputRootChangesState) {
+	if i.inputRootChanges != nil {
+		panic("Changes to this directory are already being recorded")
+	}
+	i.inputRootChanges = s
+	if i.initialContentsFetcher == nil {
+		s.start(&i.contents)
+	}
 }
 
 // RecordInputRootAccesses causes the names in this directory and in

@@ -66,6 +66,8 @@ func (be *inputRootAccessIndexingBuildExecutor) Execute(ctx context.Context, fil
 		if auxiliaryMetadata.MessageIs(&recordReference) {
 			if err := auxiliaryMetadata.UnmarshalTo(&recordReference); err != nil {
 				log.Printf("Failed to extract input root access record reference: %s", err)
+			} else if recordReference.WeakKeyDigest == nil {
+				continue
 			} else if expected, err := GetInputRootAccessWeakKey(digestFunction, request.Action, virtual.InputRootAccessRecorderVersion); err != nil || !proto.Equal(expected.GetProto(), recordReference.WeakKeyDigest) {
 				log.Printf("Ignoring mismatched input root access weak key")
 			} else if err := be.index(ctx, digestFunction, request.ActionDigest, &recordReference); err != nil {

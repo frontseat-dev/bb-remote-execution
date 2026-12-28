@@ -119,6 +119,13 @@ type PrepopulatedDirectory interface {
 	// This function can be used by bb_worker to record which parts
 	// of its input root a build action observed.
 	RecordInputRootAccesses(recorder *InputRootAccessRecorder) error
+	// RecordInputRootChanges() causes the changes that are made to
+	// this directory hierarchy to be recorded, considering its
+	// current contents to be the initial contents of an input root.
+	//
+	// This function can be used by bb_worker to report which
+	// changes a build action made to its input root.
+	RecordInputRootChanges(recorder *InputRootChangesRecorder) error
 
 	// Functions inherited from filesystem.Directory.
 	ReadDir() ([]filesystem.FileInfo, error)

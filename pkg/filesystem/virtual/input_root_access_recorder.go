@@ -18,6 +18,13 @@ import (
 // InputRootAccessRecorder records, and of the way in which it records
 // them. It is to be changed whenever a change to the recorder may cause
 // it to record different facts for the same execution of an action.
+//
+// Input roots whose files an action can write (see
+// NewCopyOnWriteCASFileFactory) are recorded by the same version: the
+// runners that provide them advertise a platform property of their own
+// (see InputRootChangesRecorder), so that an action that is executed
+// in such an input root has a different platform, and thus different
+// keys, than one that is not.
 const InputRootAccessRecorderVersion = "v1"
 
 // InputRootAccessRecorder records which parts of the initial contents
@@ -232,6 +239,20 @@ func describeInputRootAccessLookup(ctx context.Context, child inMemoryDirectoryC
 	switch attributes.GetFileType() {
 	case filesystem.FileTypeRegularFile:
 		file := &inputrootaccess.Lookup_File{}
+		getInitialCASFile := ApplyGetInitialCASFile{}
+		if leaf.VirtualApply(&getInitialCASFile) {
+			// The action may write this file. Record what
+			// the input root provided, as that is what the
+			// action may have observed, and never what the
+			// action has made of it since.
+			file.IsExecutable = getInitialCASFile.IsExecutable
+			file.Digest = &remoteexecution.Digest{
+				Hash:      getInitialCASFile.Digest.GetHashString(),
+				SizeBytes: getInitialCASFile.Digest.GetSizeBytes(),
+			}
+			lookup.Result = &inputrootaccess.Lookup_File_{File: file}
+			return
+		}
 		if permissions, ok := attributes.GetPermissions(); ok {
 			file.IsExecutable = permissions&PermissionsExecute != 0
 		}
@@ -253,14 +274,20 @@ func describeInputRootAccessLookup(ctx context.Context, child inMemoryDirectoryC
 	case filesystem.FileTypeSymlink:
 		symlink := &inputrootaccess.Lookup_Symlink{}
 		if target, ok := attributes.GetSymlinkTarget(); ok {
-			// Record the target as readlink() returns it.
-			targetPath, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
-			if err := path.Resolve(target, scopeWalker); err == nil {
-				symlink.Target = targetPath.GetUNIXString()
-			}
+			symlink.Target = getSymlinkTargetAsReadlinkReturnsIt(target)
 		}
 		lookup.Result = &inputrootaccess.Lookup_Symlink_{Symlink: symlink}
 	default:
 		lookup.Result = &inputrootaccess.Lookup_Other{Other: &emptypb.Empty{}}
 	}
+}
+
+// getSymlinkTargetAsReadlinkReturnsIt converts the target of a symbolic
+// link to the form in which readlink() returns it.
+func getSymlinkTargetAsReadlinkReturnsIt(target path.Parser) string {
+	targetPath, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
+	if err := path.Resolve(target, scopeWalker); err != nil {
+		return ""
+	}
+	return targetPath.GetUNIXString()
 }

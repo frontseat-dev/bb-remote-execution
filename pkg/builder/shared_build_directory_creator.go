@@ -76,8 +76,14 @@ func (dc *sharedBuildDirectoryCreator) GetBuildDirectory(ctx context.Context, ac
 		name = actionDigestIfNotRunInParallel.GetHashString()[:16]
 	}
 
-	// Create the subdirectory.
-	childDirectoryName := path.MustNewComponent(name)
+	return createSubdirectoryBuildDirectory(parentDirectory, parentDirectoryPath, path.MustNewComponent(name))
+}
+
+// createSubdirectoryBuildDirectory creates a subdirectory in a build
+// directory and enters it, returning a BuildDirectory that removes the
+// subdirectory and closes its parent when closed. The parent directory
+// is closed if this fails.
+func createSubdirectoryBuildDirectory(parentDirectory BuildDirectory, parentDirectoryPath *path.Trace, childDirectoryName path.Component) (BuildDirectory, *path.Trace, error) {
 	childDirectoryPath := parentDirectoryPath.Append(childDirectoryName)
 	if err := parentDirectory.Mkdir(childDirectoryName, 0o777); err != nil {
 		parentDirectory.Close()

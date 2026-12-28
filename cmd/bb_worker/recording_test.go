@@ -38,11 +38,59 @@ func TestRecordingNamesAreReservedAcrossDirectories(t *testing.T) {
 	configured := &bb_worker.VirtualBuildDirectoryConfiguration{InputRootAccessRecording: &bb_worker.InputRootAccessRecordingConfiguration{PlatformPropertyName: "custom-observe"}}
 	virtual := &bb_worker.BuildDirectoryConfiguration{Backend: &bb_worker.BuildDirectoryConfiguration_Virtual{Virtual: configured}, Runners: []*bb_worker.RunnerConfiguration{{RecordInputRootAccesses: true}}}
 	dirs := []*bb_worker.BuildDirectoryConfiguration{native, virtual}
-	if err := validateRecordingNames(dirs); err != nil {
+	if err := validateRecordingConfiguration(dirs, false); err != nil {
 		t.Fatal(err)
 	}
 	runner.Platform = &re.Platform{Properties: []*re.Platform_Property{{Name: "custom-observe", Value: "v1"}}}
-	if err := validateRecordingNames(dirs); err == nil {
+	if err := validateRecordingConfiguration(dirs, false); err == nil {
 		t.Fatal("native runner advertised the recording platform")
+	}
+}
+
+func TestFixedDirectoryAndWritablePlatform(t *testing.T) {
+	root := &bb_worker.VirtualBuildDirectoryConfiguration{
+		InputRootAccessRecording: &bb_worker.InputRootAccessRecordingConfiguration{PlatformPropertyName: "observe"},
+		InputRootChanges:         &bb_worker.InputRootChangesConfiguration{PlatformPropertyName: "changes"},
+	}
+	r := &bb_worker.RunnerConfiguration{Platform: &re.Platform{}, Concurrency: 1}
+	if _, _, err := recordingPlatform(root, r); err == nil {
+		t.Fatal("writable runner without observation")
+	}
+	r.RecordInputRootAccesses = true
+	got, opts, err := recordingPlatform(root, r)
+	if err != nil || len(opts) != 1 || len(got.Properties) != 2 || got.Properties[0].Name != "changes" || got.Properties[1].Name != "observe" {
+		t.Fatal(got, err)
+	}
+	d := &bb_worker.BuildDirectoryConfiguration{FixedActionDirectory: &bb_worker.FixedActionDirectoryConfiguration{Name: "action"}, Runners: []*bb_worker.RunnerConfiguration{r}, Backend: &bb_worker.BuildDirectoryConfiguration_Virtual{Virtual: root}}
+	validate := func() error { return validateRecordingConfiguration([]*bb_worker.BuildDirectoryConfiguration{d}, true) }
+	if validate() == nil {
+		t.Fatal("writable inputs without quota")
+	}
+	r.MaximumFilePoolSizeBytes = 1024
+	r.MaximumFilePoolFileCount = 10
+	if validateRecordingConfiguration([]*bb_worker.BuildDirectoryConfiguration{d}, false) == nil {
+		t.Fatal("writable inputs without a file pool")
+	}
+	if err := validate(); err != nil {
+		t.Fatal(err)
+	}
+	r.Concurrency = 2
+	if validate() == nil {
+		t.Fatal("shared fixed directory")
+	}
+	r.Concurrency = 1
+	d.ForceUnstableBuildDirectoryNames = true
+	if validate() == nil {
+		t.Fatal("conflicting names")
+	}
+	d.ForceUnstableBuildDirectoryNames = false
+	d.FixedActionDirectory.Name = "../bad"
+	if validate() == nil {
+		t.Fatal("invalid name")
+	}
+	d.FixedActionDirectory.Name = "action"
+	r.Platform = got
+	if validate() == nil {
+		t.Fatal("spoofed platform")
 	}
 }

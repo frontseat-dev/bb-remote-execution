@@ -42,6 +42,24 @@ func TestAddPlatformProperty(t *testing.T) {
 		require.Equal(t, "Root", newPlatform.Properties[2].Name)
 	})
 
+	t.Run("ChangesBesideObserve", func(t *testing.T) {
+		// A runner of a build directory that records both its
+		// accesses and its changes advertises both, sorted.
+		newPlatform, err := builder.AddPlatformProperty(platform, "observe", "v1")
+		require.NoError(t, err)
+		newPlatform, err = builder.AddPlatformProperty(newPlatform, "changes", "v1")
+		require.NoError(t, err)
+		testutil.RequireEqualProto(t, &remoteexecution.Platform{
+			Properties: []*remoteexecution.Platform_Property{
+				{Name: "ISA", Value: "aarch64"},
+				{Name: "OSFamily", Value: "linux"},
+				{Name: "changes", Value: "v1"},
+				{Name: "container-image", Value: "docker://example"},
+				{Name: "observe", Value: "v1"},
+			},
+		}, newPlatform)
+	})
+
 	t.Run("Empty", func(t *testing.T) {
 		newPlatform, err := builder.AddPlatformProperty(nil, "observe", "v1")
 		require.NoError(t, err)

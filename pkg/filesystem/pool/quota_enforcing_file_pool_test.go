@@ -160,3 +160,17 @@ func TestQuotaEnforcingFilePoolExample(t *testing.T) {
 	require.Equal(t, err, status.Error(codes.InvalidArgument, "File size quota reached"))
 	testRemainingQuota(t, ctrl, underlyingPool, filePool, 10, 1000)
 }
+
+func TestQuotaEnforcingFilePoolNewFileFailure(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	// If the underlying pool fails to create a file of a given
+	// size, both the file and its size should be returned to the
+	// quota.
+	underlyingPool := mock.NewMockFilePool(ctrl)
+	filePool := pool.NewQuotaEnforcingFilePool(underlyingPool, 10, 1000)
+	underlyingPool.EXPECT().NewFile(pool.ZeroHoleSource, uint64(100)).Return(nil, status.Error(codes.Internal, "I/O error"))
+	_, err := filePool.NewFile(pool.ZeroHoleSource, 100)
+	require.Equal(t, status.Error(codes.Internal, "I/O error"), err)
+	testRemainingQuota(t, ctrl, underlyingPool, filePool, 10, 1000)
+}

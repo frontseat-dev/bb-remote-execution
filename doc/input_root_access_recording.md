@@ -66,3 +66,13 @@ It is 154 bytes long, and the weak key is
 `8da61aaaceb030c16877602970f5959427291c165c87dae1a680b34c436b790c-154`.
 `TestGetInputRootAccessWeakKey` in `pkg/builder` holds the code to this
 example.
+
+## Stable execution paths
+
+Set `fixedActionDirectory: { name: 'action' }` on a build directory
+with exactly one runner and `concurrency: 1` to run each command under
+`action/root`. Each slot needs its own build directory. The worker
+rejects a fixed name together with `forceUnstableBuildDirectoryNames`.
+An existing action directory prevents execution until cleanup succeeds.
+
+For generators that edit their inputs, see [Input root changes](input_root_changes.md).

@@ -33,7 +33,9 @@ type virtualBuildDirectoryOptions struct {
 
 type virtualBuildDirectory struct {
 	virtual.PrepopulatedDirectory
-	options *virtualBuildDirectoryOptions
+	options       *virtualBuildDirectoryOptions
+	fileAllocator virtual.FileAllocator
+	writable      bool
 }
 
 // NewVirtualBuildDirectory creates a BuildDirectory that is backed by a
@@ -69,6 +71,7 @@ func (d *virtualBuildDirectory) EnterBuildDirectory(name path.Component) (BuildD
 	return &virtualBuildDirectory{
 		PrepopulatedDirectory: directory,
 		options:               d.options,
+		fileAllocator:         d.fileAllocator,
 	}, nil
 }
 
@@ -102,14 +105,15 @@ func (d *virtualBuildDirectory) InstallHooks(filePool pool.FilePool, errorLogger
 		do.handleAllocator,
 		do.clock,
 	)
+	d.fileAllocator = virtual.NewPoolBackedFileAllocator(
+		filePool,
+		errorLogger,
+		do.defaultAttributesSetter,
+		namedAttributesFactory,
+	)
 	d.PrepopulatedDirectory.InstallHooks(
 		virtual.NewHandleAllocatingFileAllocator(
-			virtual.NewPoolBackedFileAllocator(
-				filePool,
-				errorLogger,
-				do.defaultAttributesSetter,
-				namedAttributesFactory,
-			),
+			d.fileAllocator,
 			do.handleAllocator,
 		),
 		do.symlinkFactory,
@@ -119,18 +123,26 @@ func (d *virtualBuildDirectory) InstallHooks(filePool pool.FilePool, errorLogger
 	)
 }
 
+// MakeInputRootWritable enables private copies for this input root alone.
+func (d *virtualBuildDirectory) MakeInputRootWritable() error {
+	if d.fileAllocator == nil {
+		return status.Error(codes.FailedPrecondition, "Writable inputs require a file pool")
+	}
+	d.writable = true
+	return nil
+}
+
 func (d *virtualBuildDirectory) MergeDirectoryContents(ctx context.Context, errorLogger util.ErrorLogger, digest digest.Digest, monitor access.UnreadDirectoryMonitor) error {
+	factory := virtual.NewBlobAccessCASFileFactory(ctx, d.options.readInfo, errorLogger)
+	if d.writable {
+		factory = virtual.NewCopyOnWriteCASFileFactory(ctx, factory, d.options.readInfo, d.fileAllocator, d.options.handleAllocator, errorLogger)
+	} else {
+		factory = virtual.NewStatelessHandleAllocatingCASFileFactory(factory, d.options.handleAllocator.New())
+	}
 	initialContentsFetcher := virtual.NewCASInitialContentsFetcher(
 		ctx,
 		re_cas.NewDecomposedDirectoryWalker(d.options.directoryFetcher, digest),
-		virtual.NewStatelessHandleAllocatingCASFileFactory(
-			virtual.NewBlobAccessCASFileFactory(
-				ctx,
-				d.options.readInfo,
-				errorLogger,
-			),
-			d.options.handleAllocator.New(),
-		),
+		factory,
 		d.options.symlinkFactory,
 		digest.GetDigestFunction(),
 	)

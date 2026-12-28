@@ -81,6 +81,7 @@ type localBuildExecutor struct {
 	environmentVariables           map[string]string
 	forceUploadTreesAndDirectories bool
 	recordInputRootAccesses        bool
+	recordInputRootChanges         bool
 }
 
 // LocalBuildExecutorOption configures a local executor at construction.
@@ -90,6 +91,12 @@ type LocalBuildExecutorOption func(*localBuildExecutor)
 // must stop every child of the command before returning.
 func WithInputRootAccessRecording() LocalBuildExecutorOption {
 	return func(be *localBuildExecutor) { be.recordInputRootAccesses = true }
+}
+
+// WithInputRootChanges gives each action a private writable copy of its
+// input files and records the resulting changes alongside its reads.
+func WithInputRootChanges() LocalBuildExecutorOption {
+	return func(be *localBuildExecutor) { be.recordInputRootAccesses = true; be.recordInputRootChanges = true }
 }
 
 // NewLocalBuildExecutor returns a BuildExecutor that executes build
@@ -232,6 +239,19 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 		)
 		return response
 	}
+	var writable *virtualBuildDirectory
+	if be.recordInputRootChanges {
+		var ok bool
+		writable, ok = inputRootDirectory.(*virtualBuildDirectory)
+		if !ok {
+			attachErrorToExecuteResponse(response, status.Error(codes.FailedPrecondition, "Input root does not support writable files"))
+			return response
+		}
+		if err := writable.MakeInputRootWritable(); err != nil {
+			attachErrorToExecuteResponse(response, err)
+			return response
+		}
+	}
 	if err := inputRootDirectory.MergeDirectoryContents(ctx, &ioErrorCapturer, inputRootDigest, monitor); err != nil {
 		attachErrorToExecuteResponse(response, err)
 		return response
@@ -279,6 +299,18 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 	if err := outputHierarchy.CreateParentDirectories(inputRootDirectory); err != nil {
 		attachErrorToExecuteResponse(response, err)
 		return response
+	}
+
+	var inputRootChangesRecorder *virtual.InputRootChangesRecorder
+	if be.recordInputRootChanges {
+		// Start recording once everything the worker adds to
+		// the input root has been added, so that only what the
+		// action does is a change.
+		inputRootChangesRecorder = virtual.NewInputRootChangesRecorder()
+		if err := writable.RecordInputRootChanges(inputRootChangesRecorder); err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to record input root changes"))
+			return response
+		}
 	}
 
 	// Create a directory inside the build directory that build
@@ -397,6 +429,30 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 	}
 	serverLogsDirectoryUploader.uploadDirectory(buildDirectory, serverLogsDirectoryComponent, nil)
 
+	// Compute the changes the action made to its input root, now
+	// that the runner has reported that the command has finished.
+	// As with recording accesses, the runner is responsible for
+	// ensuring that nothing the command started is still running.
+	if inputRootChangesRecorder != nil && executeResponseIsSuccessful(response) {
+		for _, entry := range response.Result.ExecutionMetadata.AuxiliaryMetadata {
+			if entry.MessageIs(&inputrootaccess.ChangesReference{}) {
+				attachErrorToExecuteResponse(response, status.Error(codes.InvalidArgument, "Input root changes reference already present"))
+				return response
+			}
+		}
+		if changes, err := inputRootChangesRecorder.Finish(ctx, be.blobUploader, digestFunction, writableFileUploadDelayChan); err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to compute input root changes"))
+		} else if changesDigest, err := uploadMessage(ctx, be.blobUploader, digestFunction, changes); err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to store input root changes"))
+		} else if changesReference, err := anypb.New(&inputrootaccess.ChangesReference{
+			ChangesDigest: changesDigest.GetProto(),
+		}); err != nil {
+			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to create input root changes reference"))
+		} else {
+			response.Result.ExecutionMetadata.AuxiliaryMetadata = append(response.Result.ExecutionMetadata.AuxiliaryMetadata, changesReference)
+		}
+	}
+
 	if record != nil {
 		publishInputRootRecord(ctx, be.blobUploader, digestFunction, action, record, response)
 	}
@@ -447,14 +503,20 @@ func publishInputRootRecord(ctx context.Context, uploader re_cas.BlobUploader, f
 		return
 	}
 	meta := response.Result.ExecutionMetadata
+	// A directory move can put an entire unread subtree into the
+	// changes. Only the exact input root proves those bytes unchanged.
+	reusable := eligibleForObservedReuse(action)
 	for _, entry := range meta.AuxiliaryMetadata {
+		if entry.MessageIs(&inputrootaccess.ChangesReference{}) {
+			reusable = false
+		}
 		if entry.MessageIs(&inputrootaccess.RecordReference{}) {
 			attachErrorToExecuteResponse(response, status.Error(codes.InvalidArgument, "Input root record reference already present"))
 			return
 		}
 	}
 	reference := &inputrootaccess.RecordReference{}
-	if eligibleForObservedReuse(action) {
+	if reusable {
 		weak, err := GetInputRootAccessWeakKey(f, action, virtual.InputRootAccessRecorderVersion)
 		if err != nil {
 			attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to compute input root access weak key"))
@@ -462,12 +524,7 @@ func publishInputRootRecord(ctx context.Context, uploader re_cas.BlobUploader, f
 		}
 		reference.WeakKeyDigest = weak.GetProto()
 	}
-	data, err := proto.Marshal(record)
-	if err != nil {
-		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to marshal input root record"))
-		return
-	}
-	recorded, err := uploader.UploadBlob(ctx, f, re_cas.ByteSliceFileReader(data))
+	recorded, err := uploadMessage(ctx, uploader, f, record)
 	if err != nil {
 		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to upload input root record"))
 		return
@@ -479,4 +536,12 @@ func publishInputRootRecord(ctx context.Context, uploader re_cas.BlobUploader, f
 		return
 	}
 	meta.AuxiliaryMetadata = append(meta.AuxiliaryMetadata, ref)
+}
+
+func uploadMessage(ctx context.Context, uploader re_cas.BlobUploader, f digest.Function, message proto.Message) (digest.Digest, error) {
+	data, err := proto.Marshal(message)
+	if err != nil {
+		return digest.Digest{}, err
+	}
+	return uploader.UploadBlob(ctx, f, re_cas.ByteSliceFileReader(data))
 }

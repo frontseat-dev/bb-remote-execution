@@ -63,6 +63,7 @@ func (fp *quotaEnforcingFilePool) NewFile(holeSource HoleSource, size uint64) (f
 	}
 	f, err := fp.base.NewFile(holeSource, size)
 	if err != nil {
+		fp.bytesRemaining.release(size)
 		fp.filesRemaining.release(1)
 		return nil, err
 	}

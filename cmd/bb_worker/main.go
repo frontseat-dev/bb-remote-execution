@@ -142,7 +142,7 @@ func main() {
 			return status.Error(codes.InvalidArgument, "Cannot start worker without any build directories")
 		}
 
-		if err := validateRecordingNames(configuration.BuildDirectories); err != nil {
+		if err := validateRecordingConfiguration(configuration.BuildDirectories, configuration.FilePool != nil); err != nil {
 			return err
 		}
 
@@ -463,14 +463,12 @@ func main() {
 					// Also clean the build directory every
 					// time when going from fully idle to
 					// executing one action.
-					buildDirectoryCreator := builder.NewSharedBuildDirectoryCreator(
-						builder.NewCleanBuildDirectoryCreator(
-							builder.NewRootBuildDirectoryCreator(buildDirectory),
-							buildDirectoryIdleInvoker,
-						),
-						&sharedBuildDirectoryNextParallelActionID,
-						buildDirectoryConfiguration.ForceUnstableBuildDirectoryNames,
-					)
+					buildDirectoryCreator := builder.NewCleanBuildDirectoryCreator(builder.NewRootBuildDirectoryCreator(buildDirectory), buildDirectoryIdleInvoker)
+					if fixed := buildDirectoryConfiguration.FixedActionDirectory; fixed != nil {
+						buildDirectoryCreator = builder.NewFixedBuildDirectoryCreator(buildDirectoryCreator, path.MustNewComponent(fixed.Name))
+					} else {
+						buildDirectoryCreator = builder.NewSharedBuildDirectoryCreator(buildDirectoryCreator, &sharedBuildDirectoryNextParallelActionID, buildDirectoryConfiguration.ForceUnstableBuildDirectoryNames)
+					}
 
 					workerID := map[string]string{}
 					if runnerConfiguration.Concurrency > 1 {
@@ -623,6 +621,10 @@ func main() {
 func recordingPlatform(root *bb_worker.VirtualBuildDirectoryConfiguration, runner *bb_worker.RunnerConfiguration) (*remoteexecution.Platform, []builder.LocalBuildExecutorOption, error) {
 	config := root.GetInputRootAccessRecording()
 	name := config.GetPlatformPropertyName()
+	changes := root.GetInputRootChanges()
+	if changes != nil && !runner.RecordInputRootAccesses {
+		return nil, nil, status.Error(codes.InvalidArgument, "Writable inputs require input root access recording")
+	}
 	if !runner.RecordInputRootAccesses {
 		return runner.Platform, nil, nil
 	}
@@ -633,20 +635,41 @@ func recordingPlatform(root *bb_worker.VirtualBuildDirectoryConfiguration, runne
 	if err != nil {
 		return nil, nil, util.StatusWrap(err, "Failed to add input root recorder version")
 	}
+	if changes != nil {
+		platform, err = builder.AddPlatformProperty(platform, changes.PlatformPropertyName, virtual.InputRootChangesRecorderVersion)
+		if err != nil {
+			return nil, nil, err
+		}
+		return platform, []builder.LocalBuildExecutorOption{builder.WithInputRootChanges()}, nil
+	}
 	return platform, []builder.LocalBuildExecutorOption{builder.WithInputRootAccessRecording()}, nil
 }
 
 // All build directories register with the same scheduler. Only the
 // recorder may supply its platform property, even on a different runner.
-func validateRecordingNames(dirs []*bb_worker.BuildDirectoryConfiguration) error {
+func validateRecordingConfiguration(dirs []*bb_worker.BuildDirectoryConfiguration, hasPool bool) error {
 	reserved := map[string]bool{}
 	for _, dir := range dirs {
+		if fixed := dir.GetFixedActionDirectory(); fixed != nil {
+			if _, ok := path.NewComponent(fixed.Name); !ok || dir.ForceUnstableBuildDirectoryNames {
+				return status.Error(codes.InvalidArgument, "A fixed action directory requires a valid single name and stable directory names")
+			}
+			if len(dir.Runners) != 1 || dir.Runners[0].GetConcurrency() != 1 {
+				return status.Error(codes.InvalidArgument, "A fixed action directory requires one runner with concurrency 1")
+			}
+		}
+		if name := dir.GetVirtual().GetInputRootChanges().GetPlatformPropertyName(); name != "" {
+			reserved[name] = true
+		}
 		if name := dir.GetVirtual().GetInputRootAccessRecording().GetPlatformPropertyName(); name != "" {
 			reserved[name] = true
 		}
 	}
 	for _, dir := range dirs {
 		for _, runner := range dir.GetRunners() {
+			if dir.GetVirtual().GetInputRootChanges() != nil && (!hasPool || runner.GetMaximumFilePoolFileCount() == 0 || runner.GetMaximumFilePoolSizeBytes() == 0) {
+				return status.Error(codes.InvalidArgument, "Writable inputs require a file pool and positive file count and byte quotas")
+			}
 			for _, property := range runner.GetPlatform().GetProperties() {
 				if reserved[property.Name] {
 					return status.Errorf(codes.InvalidArgument, "Platform property %q is reserved for recording runners", property.Name)

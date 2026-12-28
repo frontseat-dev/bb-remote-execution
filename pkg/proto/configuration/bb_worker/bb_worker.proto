@@ -231,6 +231,22 @@ message BuildDirectoryConfiguration {
   // subdirectory, which prevents such failures at the cost of making
   // outputs that contain absolute paths non-reproducible.
   bool force_unstable_build_directory_names = 4;
+  // When set, every action is executed in a subdirectory of the build
+  // directory that has the same name, as opposed to one named after
+  // the action digest or a counter. This makes the absolute path of the
+  // input root the same for every action, which is needed if what an
+  // action produces depends on where it runs (e.g., debug information
+  // holding absolute paths).
+  //
+  // As actions cannot share the subdirectory, the build directory then
+  // has one runner, of a concurrency of 1.
+  FixedActionDirectoryConfiguration fixed_action_directory = 5;
+}
+
+message FixedActionDirectoryConfiguration {
+  // The name of the subdirectory in which actions are executed (e.g.,
+  // "action").
+  string name = 1;
 }
 
 message NativeBuildDirectoryConfiguration {
@@ -342,6 +358,35 @@ message VirtualBuildDirectoryConfiguration {
   // 'record_input_root_accesses' set record which parts of the input
   // root build actions observe through the virtual file system.
   InputRootAccessRecordingConfiguration input_root_access_recording = 7;
+
+  // When set, every runner of this build directory lets build actions
+  // write the files of their input root, and computes the changes they
+  // made to it once they have finished. The changes are stored in the
+  // Content Addressable Storage as a buildbarn.inputrootaccess.Changes
+  // message, and a buildbarn.inputrootaccess.ChangesReference pointing
+  // to it is attached to the auxiliary metadata of the
+  // ExecutedActionMetadata. Every file the changes say was written is
+  // stored in the Content Addressable Storage as well.
+  //
+  // Where this is not set, files of the input root are immutable, as
+  // they are backed by objects in the Content Addressable Storage.
+  //
+  // As with input root access recording, it is strongly recommended to
+  // use a runner that ensures that nothing of an action outlives it.
+  // See doc/input_root_changes.md.
+  InputRootChangesConfiguration input_root_changes = 8;
+}
+
+message InputRootChangesConfiguration {
+  // The name of the platform property that every runner of the build
+  // directory adds to its platform, with the version of what computes
+  // the changes as its value (e.g., "v1"). Clients that want the files
+  // of an input root to be writable, and depend on the changes, place
+  // this property in the platform of their actions, so that those
+  // actions are only executed by runners that provide them. Actions
+  // whose platform does not have it keep their platform, and so their
+  // keys, and run where files of the input root are immutable.
+  string platform_property_name = 1;
 }
 
 message InputRootAccessRecordingConfiguration {
