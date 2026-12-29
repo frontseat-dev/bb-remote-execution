@@ -16,6 +16,7 @@ import (
 	re_builder "github.com/buildbarn/bb-remote-execution/pkg/builder"
 	"github.com/buildbarn/bb-remote-execution/pkg/proto/buildqueuestate"
 	"github.com/buildbarn/bb-remote-execution/pkg/proto/remoteworker"
+	"github.com/buildbarn/bb-remote-execution/pkg/resources"
 	"github.com/buildbarn/bb-remote-execution/pkg/scheduler/initialsizeclass"
 	scheduler_invocation "github.com/buildbarn/bb-remote-execution/pkg/scheduler/invocation"
 	"github.com/buildbarn/bb-remote-execution/pkg/scheduler/platform"
@@ -234,6 +235,7 @@ type InMemoryBuildQueueConfiguration struct {
 // of the state of the build queue (i.e., list of queued execution
 // requests and list of workers) is kept in memory.
 type InMemoryBuildQueue struct {
+	hosts map[string]*workerHost
 	capabilities.Provider
 
 	actionReader                        reader.Reader[*remoteexecution.Action]
@@ -431,6 +433,10 @@ func (bq *InMemoryBuildQueue) Execute(in *remoteexecution.ExecuteRequest, out re
 	// Storage (CAS) multiple times, the scheduler holds on to it
 	// and passes it on to the workers.
 	ctx := out.Context()
+	demand, err := requestedResources(ctx)
+	if err != nil {
+		return err
+	}
 	instanceName, err := digest.NewInstanceName(in.InstanceName)
 	if err != nil {
 		return util.StatusWrapf(err, "Invalid instance name %#v", in.InstanceName)
@@ -544,6 +550,7 @@ func (bq *InMemoryBuildQueue) Execute(in *remoteexecution.ExecuteRequest, out re
 	t := &task{
 		operations:   map[*invocation]*operation{},
 		actionDigest: actionDigest,
+		demand:       demand,
 		desiredState: remoteworker.DesiredState_Executing{
 			ActionDigest:       in.ActionDigest,
 			Action:             actionWithCustomTimeout,
@@ -606,6 +613,10 @@ func (bq *InMemoryBuildQueue) Synchronize(ctx context.Context, request *remotewo
 		return nil, util.StatusWrapf(err, "Invalid instance name %#v", request.InstanceNamePrefix)
 	}
 	platformKey, err := platform.NewKey(instanceNamePrefix, request.Platform)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := workerLimit(request.WorkerId)
 	if err != nil {
 		return nil, err
 	}
@@ -681,6 +692,7 @@ func (bq *InMemoryBuildQueue) Synchronize(ctx context.Context, request *remotewo
 			stickinessStartingTimes: make([]time.Time, len(pq.workerInvocationStickinessLimits)),
 		}
 		i.idleWorkersCount++
+		bq.registerSlot(w, scq, request.WorkerId["host"], limit)
 		scq.workers[workerKey] = w
 		scq.workersCreatedTotal.Inc()
 	}
@@ -1523,6 +1535,7 @@ type invocationsMetrics struct {
 }
 
 type sizeClassQueue struct {
+	blocked       int
 	platformQueue *platformQueue
 	sizeClass     uint32
 	mayBeRemoved  bool
@@ -1618,6 +1631,7 @@ func (scq *sizeClassQueue) removeStaleWorker(bq *InMemoryBuildQueue, workerKey w
 		}, false)
 	}
 	w.clearLastInvocation()
+	bq.removeSlot(w)
 	delete(scq.workers, workerKey)
 
 	// Trigger platform queue removal if necessary.
@@ -2265,6 +2279,7 @@ func (o *operation) waitExecution(bq *InMemoryBuildQueue, out remoteexecution.Ex
 // the containing platform queue.
 func (o *operation) removeQueuedFromInvocation() {
 	i := o.invocation
+	defer i.sizeClassQueue.notifyBlocked()
 	heap.Remove(&i.queuedOperations, o.queueIndex)
 	i.maybeDeactivate()
 	for i.parent != nil {
@@ -2375,6 +2390,7 @@ func (o *operation) maybeStartCleanup(bq *InMemoryBuildQueue) {
 // may be multiple in case multiple clients request that the same action
 // is built and deduplication is performed.
 type task struct {
+	demand       resources.Amount
 	operations   map[*invocation]*operation
 	actionDigest digest.Digest
 	desiredState remoteworker.DesiredState_Executing
@@ -2467,8 +2483,37 @@ func (t *task) schedule(bq *InMemoryBuildQueue) {
 				// TODO: Do we want to provide a histogram
 				// on how far the new invocation is removed
 				// from the original one?
+				w := i.idleSynchronizingWorkers[0].worker
+				if scq.rootInvocation.isQueued() {
+					t.enqueueForWorker(bq, scq)
+					for _, slot := range scq.workers {
+						if slot.wakeup != nil && !slot.waiting {
+							slot.wakeUp(scq)
+						}
+					}
+					return
+				}
+				if !w.reserve(t) {
+					// A preferred host may be full while another one has room.
+					w = nil
+					for _, candidate := range scq.workers {
+						if candidate.wakeup != nil && candidate.reserve(t) {
+							w = candidate
+							break
+						}
+					}
+					if w == nil {
+						t.enqueueForWorker(bq, scq)
+						for _, slot := range scq.workers {
+							if slot.wakeup != nil {
+								slot.waitForCapacity()
+							}
+						}
+						return
+					}
+				}
 				t.registerQueuedStageStarted(bq, &scq.tasksScheduledWorker)
-				i.idleSynchronizingWorkers[0].worker.assignUnqueuedTaskAndWakeUp(bq, t, 0)
+				w.assignUnqueuedTaskAndWakeUp(bq, t, 0)
 				return
 			}
 			if i.parent == nil {
@@ -2479,10 +2524,7 @@ func (t *task) schedule(bq *InMemoryBuildQueue) {
 				// Queue the operation, so that workers
 				// can pick it up when they become
 				// available.
-				t.registerQueuedStageStarted(bq, &scq.tasksScheduledQueue)
-				for _, o := range t.operations {
-					o.enqueue()
-				}
+				t.enqueueForWorker(bq, scq)
 				return
 			}
 			invocations[idx] = i.parent
@@ -2559,6 +2601,9 @@ func (t *task) complete(bq *InMemoryBuildQueue, executeResponse *remoteexecution
 	for i := range t.operations {
 		i.decrementExecutingWorkersCount(bq, t.currentWorker)
 	}
+	if completedByWorker {
+		t.currentWorker.releaseSlot()
+	}
 	t.currentWorker.currentTask = nil
 	t.currentWorker = nil
 	result, grpcCode := re_builder.GetResultAndGRPCCodeFromExecuteResponse(executeResponse)
@@ -2592,6 +2637,7 @@ func (t *task) complete(bq *InMemoryBuildQueue, executeResponse *remoteexecution
 					backgroundInitialSizeClassLearner.Abandoned()
 				} else {
 					backgroundTask := &task{
+						demand:                  t.demand,
 						operations:              map[*invocation]*operation{},
 						actionDigest:            t.actionDigest,
 						targetID:                t.targetID,
@@ -2719,7 +2765,11 @@ func (t *task) getCurrentSizeClassQueue() *sizeClassQueue {
 
 // worker state for every node capable of executing operations.
 type worker struct {
-	workerKey workerKey
+	waiting         bool
+	host            *workerHost
+	hostName        string
+	limit, reserved resources.Amount
+	workerKey       workerKey
 
 	// The task that this worker is currently executing. This field
 	// must be kept in sync with task.currentWorker.
@@ -2865,6 +2915,10 @@ func (w *worker) assignNextQueuedTask(bq *InMemoryBuildQueue, scq *sizeClassQueu
 			// One or more operations are enqueued in this
 			// invocation directly. Pick the most preferable
 			// operation.
+			if !w.reserve(i.queuedOperations[0].task) {
+				w.waitForCapacity()
+				return false
+			}
 			scq.workerInvocationStickinessRetained.Observe(float64(stickinessRetained))
 			w.assignQueuedTask(bq, i.queuedOperations[0].task, stickinessRetained)
 			return true
@@ -2910,6 +2964,7 @@ func (w *worker) assignNextQueuedTask(bq *InMemoryBuildQueue, scq *sizeClassQueu
 			i = iBest
 		} else {
 			// No queued operations available.
+			w.withdraw()
 			return false
 		}
 	}
@@ -2979,6 +3034,12 @@ func (w *worker) getExecutingSynchronizeResponse(bq *InMemoryBuildQueue) *remote
 // returns immediately. When returning immediately, it instructs the
 // worker to go idle.
 func (w *worker) getNextTask(ctx context.Context, bq *InMemoryBuildQueue, scq *sizeClassQueue, workerID map[string]string, preferBeingIdle bool) (*remoteworker.SynchronizeResponse, error) {
+	renewing := false
+	defer func() {
+		if !renewing {
+			w.withdraw()
+		}
+	}()
 	if preferBeingIdle {
 		// The worker wants to terminate or is experiencing some
 		// issues. Explicitly instruct the worker to go idle, so
@@ -3005,6 +3066,7 @@ func (w *worker) getNextTask(ctx context.Context, bq *InMemoryBuildQueue, scq *s
 
 	for {
 		if isDrained {
+			w.withdraw()
 			// The worker is drained. Simply wait until
 			// undrain operations occur.
 			undrainWakeup := scq.undrainWakeup
@@ -3061,6 +3123,8 @@ func (w *worker) getNextTask(ctx context.Context, bq *InMemoryBuildQueue, scq *s
 				if w.currentTask != nil {
 					return w.getExecutingSynchronizeResponse(bq), nil
 				}
+				// Keep the slot's place across ordinary poll renewal.
+				renewing = w.waiting && scq.rootInvocation.isQueued()
 				return bq.getIdleSynchronizeResponse(), nil
 			case <-ctx.Done():
 				// Worker has canceled the request.
@@ -3074,6 +3138,8 @@ func (w *worker) getNextTask(ctx context.Context, bq *InMemoryBuildQueue, scq *s
 				if w.currentTask != nil {
 					return w.getExecutingSynchronizeResponse(bq), nil
 				}
+				// Cancelled before the assignment reached the worker.
+				w.releaseSlot()
 			}
 		}
 		isDrained = w.isDrained(scq, workerID)
@@ -3105,6 +3171,9 @@ func (w *worker) getCurrentOrNextTask(ctx context.Context, bq *InMemoryBuildQueu
 				newWorkerKey(workerID),
 			).Proto(),
 		}, false)
+	}
+	if ctx != nil {
+		w.releaseSlot()
 	}
 	return w.getNextTask(ctx, bq, scq, workerID, preferBeingIdle)
 }

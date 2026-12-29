@@ -2,13 +2,17 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "scheduler",
-    srcs = ["in_memory_build_queue.go"],
+    srcs = [
+        "in_memory_build_queue.go",
+        "worker_resources.go",
+    ],
     importpath = "github.com/buildbarn/bb-remote-execution/pkg/scheduler",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/builder",
         "//pkg/proto/buildqueuestate",
         "//pkg/proto/remoteworker",
+        "//pkg/resources",
         "//pkg/scheduler/initialsizeclass",
         "//pkg/scheduler/invocation",
         "//pkg/scheduler/platform",
@@ -75,5 +79,28 @@ go_test(
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",
         "@org_uber_go_mock//gomock",
+    ],
+)
+
+go_test(
+    name = "worker_resources_test",
+    srcs = [
+        "resource_sync_test.go",
+        "worker_resources_test.go",
+    ],
+    embed = [":scheduler"],
+    deps = [
+        "//pkg/proto/remoteworker",
+        "//pkg/resources",
+        "//pkg/scheduler/initialsizeclass",
+        "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",
+        "@com_github_buildbarn_bb_storage//pkg/auth",
+        "@com_github_buildbarn_bb_storage//pkg/clock",
+        "@com_github_buildbarn_bb_storage//pkg/digest",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/emptypb",
     ],
 )

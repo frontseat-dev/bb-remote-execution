@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "resources",
+    srcs = ["pool.go"],
+    importpath = "github.com/buildbarn/bb-remote-execution/pkg/resources",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "resources_test",
+    srcs = ["pool_test.go"],
+    embed = [":resources"],
+)
