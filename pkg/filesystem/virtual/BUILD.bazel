@@ -84,6 +84,7 @@ go_test(
         "blob_access_cas_file_factory_test.go",
         "byte_range_lock_set_test.go",
         "cas_initial_contents_fetcher_test.go",
+        "shared_executables_test.go",
         "character_device_factory_test.go",
         "copy_on_write_cas_file_factory_test.go",
         "fuse_handle_allocator_test.go",

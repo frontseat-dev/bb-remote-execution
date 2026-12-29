@@ -71,6 +71,7 @@ func (el *capturingErrorLogger) GetError() error {
 }
 
 type localBuildExecutor struct {
+	executables                    *executableMount
 	commandReader                  reader.Reader[*remoteexecution.Command]
 	blobUploader                   re_cas.BlobUploader
 	buildDirectoryCreator          BuildDirectoryCreator
@@ -252,6 +253,28 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 			return response
 		}
 	}
+	readCommand := sync.OnceValues(func() (*remoteexecution.Command, error) {
+		commandDigest, err := digestFunction.NewDigestFromProto(action.CommandDigest)
+		if err != nil {
+			return nil, util.StatusWrap(err, "Failed to extract digest for command")
+		}
+		command, err := be.commandReader.Read(ctx, commandDigest)
+		if err != nil {
+			return nil, util.StatusWrap(err, "Failed to obtain command")
+		}
+		return command, nil
+	})
+	if root, ok := inputRootDirectory.(*virtualBuildDirectory); ok && be.executables != nil && be.recordInputRootAccesses && !be.recordInputRootChanges {
+		command, err := readCommand()
+		if err != nil {
+			attachErrorToExecuteResponse(response, err)
+			return response
+		}
+		if tree := virtual.SharedExecutableTrees(command.Arguments); tree != nil {
+			defer be.executables.register(&ioErrorCapturer)()
+			root.tree, root.shared = tree, be.executables.files
+		}
+	}
 	if err := inputRootDirectory.MergeDirectoryContents(ctx, &ioErrorCapturer, inputRootDigest, monitor); err != nil {
 		attachErrorToExecuteResponse(response, err)
 		return response
@@ -281,14 +304,9 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 
 	// Create parent directories of output files and directories.
 	// These are not declared in the input root explicitly.
-	commandDigest, err := digestFunction.NewDigestFromProto(action.CommandDigest)
+	command, err := readCommand()
 	if err != nil {
-		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to extract digest for command"))
-		return response
-	}
-	command, err := be.commandReader.Read(ctx, commandDigest)
-	if err != nil {
-		attachErrorToExecuteResponse(response, util.StatusWrap(err, "Failed to obtain command"))
+		attachErrorToExecuteResponse(response, err)
 		return response
 	}
 	outputHierarchy, err := NewOutputHierarchy(command)

@@ -2,6 +2,8 @@ package virtual
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/buildbarn/bb-remote-execution/pkg/cas"
 	"github.com/buildbarn/bb-storage/pkg/digest"
@@ -15,11 +17,69 @@ import (
 type casInitialContentsFetcherOptions struct {
 	context        context.Context
 	casFileFactory CASFileFactory
+	shared         CASFileFactory
 	symlinkFactory SymlinkFactory
 	digestFunction digest.Function
 }
 
+// ExecutableTree is a path in a command-bound set of immutable directories.
+// A nil tree keeps the default action-local handles.
+type ExecutableTree struct {
+	children map[string]*ExecutableTree
+	expected string
+	shared   bool
+}
+
+// SharedExecutableTrees reads only the setup arguments before the program.
+func SharedExecutableTrees(argv []string) *ExecutableTree {
+	if len(argv) < 4 || argv[0] != "/bin/sh" {
+		return nil
+	}
+	var root *ExecutableTree
+	for _, arg := range argv[2:] {
+		value, ok := strings.CutPrefix(arg, "--cas-tree=")
+		if !ok {
+			break
+		}
+		expected, at, ok := strings.Cut(value, ":")
+		if !ok || expected == "" || at == "" {
+			return nil
+		}
+		if root == nil {
+			root = &ExecutableTree{}
+		}
+		node := root
+		for _, part := range strings.Split(at, "/") {
+			if node.children == nil {
+				node.children = map[string]*ExecutableTree{}
+			}
+			if node.children[part] == nil {
+				node.children[part] = &ExecutableTree{}
+			}
+			node = node.children[part]
+		}
+		node.expected = expected
+	}
+	return root
+}
+
+func (t *ExecutableTree) Shared() bool { return t != nil && t.shared }
+func (t *ExecutableTree) Child(name string, d digest.Digest) *ExecutableTree {
+	if t == nil || t.shared {
+		return t
+	}
+	child := t.children[name]
+	if child == nil || child.expected == "" {
+		return child
+	}
+	if child.expected != d.GetHashString()+"/"+strconv.FormatInt(d.GetSizeBytes(), 10) {
+		return nil
+	}
+	return &ExecutableTree{shared: true}
+}
+
 type casInitialContentsFetcher struct {
+	tree            *ExecutableTree
 	options         *casInitialContentsFetcherOptions
 	directoryWalker cas.DirectoryWalker
 }
@@ -33,9 +93,13 @@ type casInitialContentsFetcher struct {
 // (directories), FileBackedFiles (regular files) or Symlinks (symbolic
 // links).
 func NewCASInitialContentsFetcher(ctx context.Context, directoryWalker cas.DirectoryWalker, casFileFactory CASFileFactory, symlinkFactory SymlinkFactory, digestFunction digest.Function) InitialContentsFetcher {
-	return &casInitialContentsFetcher{
+	return NewCASInitialContentsFetcherWithExecutables(ctx, directoryWalker, casFileFactory, symlinkFactory, digestFunction, nil, nil)
+}
+
+func NewCASInitialContentsFetcherWithExecutables(ctx context.Context, directoryWalker cas.DirectoryWalker, casFileFactory CASFileFactory, symlinkFactory SymlinkFactory, digestFunction digest.Function, tree *ExecutableTree, shared CASFileFactory) InitialContentsFetcher {
+	return &casInitialContentsFetcher{tree: tree,
 		options: &casInitialContentsFetcherOptions{
-			context:        ctx,
+			context: ctx, shared: shared,
 			casFileFactory: casFileFactory,
 			symlinkFactory: symlinkFactory,
 			digestFunction: digestFunction,
@@ -68,7 +132,7 @@ func (icf *casInitialContentsFetcher) fetchContentsUnwrapped(fileReadMonitorFact
 			return nil, util.StatusWrapf(err, "Failed to obtain digest for directory %#v", entry.Name)
 		}
 		children[component] = InitialChild{}.FromDirectory(&casInitialContentsFetcher{
-			options:         icf.options,
+			options: icf.options, tree: icf.tree.Child(entry.Name, childDigest),
 			directoryWalker: icf.directoryWalker.GetChild(childDigest),
 		})
 	}
@@ -95,7 +159,12 @@ func (icf *casInitialContentsFetcher) fetchContentsUnwrapped(fileReadMonitorFact
 		if err != nil {
 			return nil, util.StatusWrapf(err, "Failed to obtain digest for file %#v", entry.Name)
 		}
-		leaf := icf.options.casFileFactory.LookupFile(childDigest, entry.IsExecutable, fileReadMonitorFactory(component))
+		factory := icf.options.casFileFactory
+		monitor := fileReadMonitorFactory(component)
+		if entry.IsExecutable && monitor == nil && icf.tree.Shared() && icf.options.shared != nil {
+			factory = icf.options.shared
+		}
+		leaf := factory.LookupFile(childDigest, entry.IsExecutable, monitor)
 		children[component] = InitialChild{}.FromLeaf(leaf)
 		leavesToUnlink = append(leavesToUnlink, leaf)
 	}

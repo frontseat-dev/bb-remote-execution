@@ -3,6 +3,7 @@ package builder
 import (
 	"context"
 	"os"
+	"sync"
 	"syscall"
 
 	re_cas "github.com/buildbarn/bb-remote-execution/pkg/cas"
@@ -31,7 +32,38 @@ type virtualBuildDirectoryOptions struct {
 	clock                   clock.Clock
 }
 
+// A shared leaf must outlive the first action that opened it. Its read
+// errors cannot be attributed to a single action, so fail active users.
+type executableMount struct {
+	mu      sync.Mutex
+	readers map[*capturingErrorLogger]struct{}
+	files   virtual.CASFileFactory
+}
+
+func (m *executableMount) Log(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for reader := range m.readers {
+		reader.Log(err)
+	}
+}
+func (m *executableMount) register(r *capturingErrorLogger) func() {
+	m.mu.Lock()
+	m.readers[r] = struct{}{}
+	m.mu.Unlock()
+	return func() { m.mu.Lock(); delete(m.readers, r); m.mu.Unlock() }
+}
+
+// WithSharedExecutables allocates one handle namespace per mount.
+func WithSharedExecutables(ctx context.Context, reads cas.ReadInfo, handles virtual.StatefulHandleAllocator) LocalBuildExecutorOption {
+	m := &executableMount{readers: make(map[*capturingErrorLogger]struct{})}
+	m.files = virtual.NewStatelessHandleAllocatingCASFileFactory(virtual.NewBlobAccessCASFileFactory(ctx, reads, m), handles.New())
+	return func(be *localBuildExecutor) { be.executables = m }
+}
+
 type virtualBuildDirectory struct {
+	tree   *virtual.ExecutableTree
+	shared virtual.CASFileFactory
 	virtual.PrepopulatedDirectory
 	options       *virtualBuildDirectoryOptions
 	fileAllocator virtual.FileAllocator
@@ -139,12 +171,12 @@ func (d *virtualBuildDirectory) MergeDirectoryContents(ctx context.Context, erro
 	} else {
 		factory = virtual.NewStatelessHandleAllocatingCASFileFactory(factory, d.options.handleAllocator.New())
 	}
-	initialContentsFetcher := virtual.NewCASInitialContentsFetcher(
+	initialContentsFetcher := virtual.NewCASInitialContentsFetcherWithExecutables(
 		ctx,
 		re_cas.NewDecomposedDirectoryWalker(d.options.directoryFetcher, digest),
 		factory,
 		d.options.symlinkFactory,
-		digest.GetDigestFunction(),
+		digest.GetDigestFunction(), d.tree, d.shared,
 	)
 	if monitor != nil {
 		initialContentsFetcher = virtual.NewAccessMonitoringInitialContentsFetcher(initialContentsFetcher, monitor)

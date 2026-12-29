@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -503,6 +504,11 @@ func main() {
 						return util.StatusWrap(err, "Failed to marshal worker ID")
 					}
 
+					// Keep shared reads on this thread's suspendable execution clock.
+					options := executorOptions
+					if runtime.GOOS == "darwin" && virtualBuildDirectory != nil && runnerConfiguration.RecordInputRootAccesses {
+						options = append(options, builder.WithSharedExecutables(ctx, localReadInfo, handleAllocator))
+					}
 					buildExecutor := builder.NewLocalBuildExecutor(
 						re_cas.NewExistencePreconditionReader(cas.NewMessageReader[remoteexecution.Command](localReadInfo, int(configuration.MaximumMessageSizeBytes))),
 						blobUploader,
@@ -513,7 +519,7 @@ func main() {
 						inputRootCharacterDevices,
 						runnerConfiguration.EnvironmentVariables,
 						configuration.ForceUploadTreesAndDirectories,
-						executorOptions...,
+						options...,
 					)
 
 					if prefetchingConfiguration != nil {
