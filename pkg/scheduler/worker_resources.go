@@ -91,15 +91,46 @@ const (
 	backfillWindow = 64
 )
 
+// preservesNextRelease checks that whichever running job finishes first
+// frees a compatible slot and enough CPU and memory for the head, even
+// if the backfill consumes all spare capacity. Bound work under the lock.
+func (w *worker) preservesNextRelease(need resources.Amount) bool {
+	h := w.host
+	if len(h.slots) > backfillWindow {
+		return false
+	}
+	queue := h.slots[w]
+	shared := false
+	for slot, q := range h.slots {
+		// A changed host limit takes effect only after all old reservations drain.
+		if slot.limit != w.limit {
+			return false
+		}
+		if q != queue {
+			shared = true
+		}
+		r := slot.reserved
+		if r.CPU != 0 && (q != queue || r.CPU < need.CPU || r.Memory < need.Memory) {
+			return false
+		}
+	}
+	// On a shared host, withdrawing this worker must leave a peer of
+	// the same queue first in line for the released capacity.
+	return !shared || (len(h.waiters) > 1 && h.slots[h.waiters[1]] == queue)
+}
+
 // reserveQueued runs under the queue lock. Only bypass a capacity-blocked
 // head within the invocation and priority already selected. Bound both the
-// work under the lock and the number of times the head can be passed.
+// work under the lock and the number of bypasses that can delay the head.
 func (w *worker) reserveQueued(jobs queuedOperationsHeap) *task {
 	head := jobs[0]
 	if w.reserve(head.task) {
 		return head.task
 	}
-	if head.backfills >= maxBackfills || !w.hasTurn() || w.reserved.CPU != 0 {
+	if len(jobs) == 1 || !w.hasTurn() || w.reserved.CPU != 0 {
+		return nil
+	}
+	if head.backfills >= maxBackfills && !w.preservesNextRelease(head.task.demand) {
 		return nil
 	}
 	// A heap prefix is not sorted. Compare fitting candidates using the
@@ -117,7 +148,9 @@ func (w *worker) reserveQueued(jobs queuedOperationsHeap) *task {
 	if best == 0 || !w.reserve(jobs[best].task) {
 		return nil
 	}
-	head.backfills++
+	if head.backfills < maxBackfills {
+		head.backfills++
+	}
 	return jobs[best].task
 }
 

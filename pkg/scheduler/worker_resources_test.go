@@ -99,7 +99,7 @@ func TestBackfillDrainsForHeadAfterBoundedBypasses(t *testing.T) {
 	job := func(cpu, memory int64) *operation {
 		return &operation{task: &task{demand: resources.Amount{CPU: cpu, Memory: memory}}}
 	}
-	head, tooBig, small, preferred := job(4, 4), job(1, 3), job(1, 1), job(1, 2)
+	head, tooBig, small, preferred := job(9, 4), job(1, 3), job(1, 1), job(1, 2)
 	head.task.expectedDuration = 4
 	tooBig.task.expectedDuration = 3
 	preferred.task.expectedDuration = 2
@@ -138,7 +138,7 @@ func TestBackfillRespectsWaiterOnAnotherQueue(t *testing.T) {
 }
 
 // Two four-CPU jobs leave one CPU for lint on a nine-CPU host.
-func packedQueue(tb testing.TB, ahead int) (*worker, queuedOperationsHeap) {
+func packedQueue(tb testing.TB, ahead int) (*InMemoryBuildQueue, *worker, queuedOperationsHeap) {
 	tb.Helper()
 	bq := &InMemoryBuildQueue{}
 	q := &sizeClassQueue{}
@@ -158,12 +158,12 @@ func packedQueue(tb testing.TB, ahead int) (*worker, queuedOperationsHeap) {
 		jobs[i] = &operation{task: &task{demand: cargo, expectedDuration: 1}}
 	}
 	jobs[ahead] = &operation{task: &task{demand: resources.Default()}}
-	return idle, jobs
+	return bq, idle, jobs
 }
 
 func TestBackfillWindow(t *testing.T) {
 	for _, ahead := range []int{53, backfillWindow - 1, backfillWindow} {
-		idle, jobs := packedQueue(t, ahead)
+		_, idle, jobs := packedQueue(t, ahead)
 		got := idle.reserveQueued(jobs)
 		if ahead < backfillWindow {
 			if got != jobs[ahead].task {
@@ -177,7 +177,7 @@ func TestBackfillWindow(t *testing.T) {
 }
 
 func BenchmarkBackfill(b *testing.B) {
-	idle, jobs := packedQueue(b, 53)
+	_, idle, jobs := packedQueue(b, 53)
 	b.ReportAllocs()
 	for b.Loop() {
 		jobs[0].backfills = 0
@@ -185,5 +185,142 @@ func BenchmarkBackfill(b *testing.B) {
 			b.Fatal("no backfill")
 		}
 		idle.releaseSlot()
+	}
+}
+
+func TestBackfillProtectsNextRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		cpu, memory int64
+		allow       bool
+	}{
+		{"either compile frees enough", 4, 8, true},
+		{"one compile frees too little CPU", 3, 8, false},
+		{"one compile frees too little memory", 4, 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bq, q := &InMemoryBuildQueue{}, &sizeClassQueue{}
+			a, b, idle := &worker{}, &worker{}, &worker{}
+			limit := resources.Amount{CPU: 9, Memory: 17}
+			for _, w := range []*worker{a, b, idle} {
+				bq.registerSlot(w, q, "host", limit)
+			}
+			head := &operation{task: &task{demand: resources.Amount{CPU: 4, Memory: 8}}, backfills: maxBackfills}
+			small := &operation{task: &task{demand: resources.Amount{CPU: 1, Memory: 1}}}
+			jobs := queuedOperationsHeap{head, small}
+			if !a.reserve(&task{demand: resources.Amount{CPU: tc.cpu, Memory: tc.memory}}) || !b.reserve(&task{demand: resources.Amount{CPU: 8 - tc.cpu, Memory: 16 - tc.memory}}) {
+				t.Fatal("setup")
+			}
+			for range 300 {
+				got := idle.reserveQueued(jobs)
+				if !tc.allow {
+					if got != nil {
+						t.Fatal("would delay the head")
+					}
+					return
+				}
+				if got != small.task || head.backfills != maxBackfills {
+					t.Fatal("lost safe capacity or overflowed bypass count")
+				}
+				idle.releaseSlot()
+			}
+			if idle.reserveQueued(jobs) != small.task {
+				t.Fatal("no backfill")
+			}
+			a.releaseSlot()
+			if a.reserveQueued(jobs) != head.task {
+				t.Fatal("head did not start at next release")
+			}
+		})
+	}
+}
+
+func TestBackfillKeepsLastCompatibleSlot(t *testing.T) {
+	bq := &InMemoryBuildQueue{}
+	busy, idle := &worker{}, &worker{}
+	limit := resources.Amount{CPU: 5, Memory: 10}
+	bq.registerSlot(busy, &sizeClassQueue{}, "host", limit)
+	bq.registerSlot(idle, &sizeClassQueue{}, "host", limit)
+	head := &operation{task: &task{demand: resources.Amount{CPU: 4, Memory: 4}}, backfills: maxBackfills}
+	if !busy.reserve(&task{demand: head.task.demand}) {
+		t.Fatal("setup")
+	}
+	idle.waitForCapacity()
+	jobs := queuedOperationsHeap{head, {task: &task{demand: resources.Amount{CPU: 1, Memory: 1}}}}
+	if idle.reserveQueued(jobs) != nil || !idle.waiting {
+		t.Fatal("lost the only slot that can run the head")
+	}
+	busy.releaseSlot()
+	if idle.reserveQueued(jobs) != head.task {
+		t.Fatal("lost the host turn")
+	}
+}
+
+func TestBackfillKeepsHostTurnAcrossQueues(t *testing.T) {
+	for _, otherFirst := range []bool{true, false} {
+		bq, idle, jobs := packedQueue(t, 1)
+		q := idle.host.slots[idle]
+		other, peer := &worker{}, &worker{}
+		bq.registerSlot(other, &sizeClassQueue{}, idle.hostName, idle.limit)
+		bq.registerSlot(peer, q, idle.hostName, idle.limit)
+		idle.waitForCapacity()
+		if otherFirst {
+			other.waitForCapacity()
+			peer.waitForCapacity()
+		} else {
+			peer.waitForCapacity()
+			other.waitForCapacity()
+		}
+		jobs[0].backfills = maxBackfills
+		got := idle.reserveQueued(jobs)
+		if otherFirst {
+			if got != nil || !idle.hasTurn() {
+				t.Fatal("forfeited the next release to a different queue")
+			}
+		} else if got != jobs[1].task || !peer.hasTurn() {
+			t.Fatal("same queue retains priority and can use spare CPU")
+		} else {
+			for slot := range idle.host.slots {
+				if slot != idle && slot.reserved.CPU != 0 {
+					slot.releaseSlot()
+					break
+				}
+			}
+			if peer.reserveQueued(jobs) != jobs[0].task {
+				t.Fatal("waiting peer could not start the head")
+			}
+		}
+	}
+}
+
+func BenchmarkBackfillAfterLimit(b *testing.B) {
+	bq, idle, jobs := packedQueue(b, 53)
+	peer := &worker{}
+	bq.registerSlot(peer, idle.host.slots[idle], idle.hostName, idle.limit)
+	bq.registerSlot(&worker{}, &sizeClassQueue{}, idle.hostName, idle.limit)
+	idle.waitForCapacity()
+	peer.waitForCapacity()
+	jobs[0].backfills = maxBackfills
+	for b.Loop() {
+		if idle.reserveQueued(jobs) != jobs[53].task {
+			b.Fatal("no safe backfill")
+		}
+		idle.releaseSlot()
+		idle.waitForCapacity()
+		peer, idle = idle, peer
+	}
+}
+
+func TestBackfillDrainsForNewLimit(t *testing.T) {
+	bq, idle, jobs := packedQueue(t, 1)
+	peer := &worker{}
+	limit := idle.limit
+	limit.CPU++
+	bq.registerSlot(peer, idle.host.slots[idle], idle.hostName, limit)
+	idle.waitForCapacity()
+	peer.waitForCapacity()
+	jobs[0].backfills = maxBackfills
+	if idle.reserveQueued(jobs) != nil {
+		t.Fatal("kept old capacity live while the next worker needs a new limit")
 	}
 }
