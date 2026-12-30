@@ -69,16 +69,56 @@ func (bq *InMemoryBuildQueue) registerSlot(w *worker, scq *sizeClassQueue, name 
 	h.slots[w] = scq
 }
 
+// Keep the shared host's waiter order even when work arrives on another queue.
+func (w *worker) hasTurn() bool {
+	return w.host == nil || len(w.host.waiters) == 0 || w.host.waiters[0] == w
+}
+
 func (w *worker) reserve(t *task) bool {
 	if w.host == nil {
 		return true
 	}
-	if w.reserved.CPU != 0 || (len(w.host.waiters) != 0 && w.host.waiters[0] != w) || !w.host.pool.TryAcquire(w.limit, t.demand) {
+	if w.reserved.CPU != 0 || !w.hasTurn() || !w.host.pool.TryAcquire(w.limit, t.demand) {
 		return false
 	}
 	w.reserved = t.demand
 	w.withdraw()
 	return true
+}
+
+const (
+	maxBackfills   = 8
+	backfillWindow = 64
+)
+
+// reserveQueued runs under the queue lock. Only bypass a capacity-blocked
+// head within the invocation and priority already selected. Bound both the
+// work under the lock and the number of times the head can be passed.
+func (w *worker) reserveQueued(jobs queuedOperationsHeap) *task {
+	head := jobs[0]
+	if w.reserve(head.task) {
+		return head.task
+	}
+	if head.backfills >= maxBackfills || !w.hasTurn() || w.reserved.CPU != 0 {
+		return nil
+	}
+	// A heap prefix is not sorted. Compare fitting candidates using the
+	// existing scheduler order. Probe on a copy so no waiter is disturbed.
+	best := 0
+	for i := 1; i < min(len(jobs), backfillWindow); i++ {
+		if jobs[i].priority != head.priority || (best != 0 && !jobs.Less(i, best)) {
+			continue
+		}
+		pool := w.host.pool
+		if pool.TryAcquire(w.limit, jobs[i].task.demand) {
+			best = i
+		}
+	}
+	if best == 0 || !w.reserve(jobs[best].task) {
+		return nil
+	}
+	head.backfills++
+	return jobs[best].task
 }
 
 // A cancelled operation may still be running. Only free its capacity
@@ -131,6 +171,24 @@ func (w *worker) withdraw() {
 		}
 	}
 	panic("missing worker reservation waiter")
+}
+
+// Joining a queued task can make it eligible for a blocked invocation
+// without creating a new task or releasing any capacity.
+func (o *operation) enqueueShared() {
+	o.enqueue()
+	q := o.invocation.sizeClassQueue
+	if q.blocked != 0 {
+		q.wakeEligible()
+	}
+}
+
+func (q *sizeClassQueue) wakeEligible() {
+	for _, slot := range q.workers {
+		if slot.wakeup != nil && slot.hasTurn() {
+			slot.wakeUp(q)
+		}
+	}
 }
 
 func (q *sizeClassQueue) notifyBlocked() {

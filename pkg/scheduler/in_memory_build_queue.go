@@ -508,7 +508,7 @@ func (bq *InMemoryBuildQueue) Execute(in *remoteexecution.ExecuteRequest, out re
 		case remoteexecution.ExecutionStage_QUEUED:
 			// The request has been deduplicated against a
 			// task that is still queued.
-			o.enqueue()
+			o.enqueueShared()
 		case remoteexecution.ExecutionStage_EXECUTING:
 			// The request has been deduplicated against a
 			// task that is already in the executing stage.
@@ -2174,9 +2174,10 @@ func (h *queuedOperationsHeap) Pop() interface{} {
 // gRPC channel), the task and other operations that task will remain
 // unaffected.
 type operation struct {
-	name     string
-	task     *task
-	priority int32
+	name      string
+	task      *task
+	priority  int32
+	backfills uint8
 
 	// The invocation of which this operation is a part. queueIndex
 	// contains the index at which the operation is stored in the
@@ -2486,11 +2487,7 @@ func (t *task) schedule(bq *InMemoryBuildQueue) {
 				w := i.idleSynchronizingWorkers[0].worker
 				if scq.rootInvocation.isQueued() {
 					t.enqueueForWorker(bq, scq)
-					for _, slot := range scq.workers {
-						if slot.wakeup != nil && !slot.waiting {
-							slot.wakeUp(scq)
-						}
-					}
+					scq.wakeEligible()
 					return
 				}
 				if !w.reserve(t) {
@@ -2915,12 +2912,13 @@ func (w *worker) assignNextQueuedTask(bq *InMemoryBuildQueue, scq *sizeClassQueu
 			// One or more operations are enqueued in this
 			// invocation directly. Pick the most preferable
 			// operation.
-			if !w.reserve(i.queuedOperations[0].task) {
+			next := w.reserveQueued(i.queuedOperations)
+			if next == nil {
 				w.waitForCapacity()
 				return false
 			}
 			scq.workerInvocationStickinessRetained.Observe(float64(stickinessRetained))
-			w.assignQueuedTask(bq, i.queuedOperations[0].task, stickinessRetained)
+			w.assignQueuedTask(bq, next, stickinessRetained)
 			return true
 		} else if len(i.queuedChildren) > 0 {
 			// One or more operations are enqueued in a
