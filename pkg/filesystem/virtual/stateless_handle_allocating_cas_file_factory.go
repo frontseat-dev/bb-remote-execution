@@ -4,9 +4,53 @@ import (
 	"context"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/buildbarn/bb-storage/pkg/digest"
 )
+
+// NewRecordingCASFileFactory gives immutable data files separate FUSE
+// identities. Two names with equal contents must never share open state.
+// Executables retain the shared cache and full content dependencies.
+func NewRecordingCASFileFactory(base CASFileFactory, handles *FUSEStatefulHandleAllocator) CASFileFactory {
+	return &recordingCASFileFactory{base: base, handles: handles, shared: NewStatelessHandleAllocatingCASFileFactory(base, handles.New())}
+}
+
+type recordingCASFileFactory struct {
+	base, shared CASFileFactory
+	handles      *FUSEStatefulHandleAllocator
+}
+
+func (f *recordingCASFileFactory) LookupFile(d digest.Digest, executable bool, monitor FileReadMonitor) LinkableLeaf {
+	if executable {
+		return f.shared.LookupFile(d, true, monitor)
+	}
+	leaf := f.base.LookupFile(d, false, nil)
+	if monitor != nil {
+		leaf = &readMonitoringLinkableLeaf{LinkableLeaf: leaf, monitor: monitor}
+	}
+	return &recordingCASLeaf{LinkableLeaf: f.handles.New().AsLinkableLeaf(leaf)}
+}
+
+// Wrap the handle itself so hard links also promote the dependency.
+// Opening is sufficient even if passthrough or the page cache serves all reads.
+type recordingCASLeaf struct {
+	LinkableLeaf
+	content atomic.Bool
+}
+
+func (l *recordingCASLeaf) Link() Status {
+	l.content.Store(true)
+	return l.LinkableLeaf.Link()
+}
+func (l *recordingCASLeaf) VirtualOpenSelf(ctx context.Context, access ShareMask, options *OpenExistingOptions, requested AttributesMask, attributes *Attributes) Status {
+	l.content.Store(true)
+	return l.LinkableLeaf.VirtualOpenSelf(ctx, access, options, requested, attributes)
+}
+func (l *recordingCASLeaf) VirtualRead(ctx context.Context, buf []byte, off uint64) (int, bool, Status) {
+	l.content.Store(true)
+	return l.LinkableLeaf.VirtualRead(ctx, buf, off)
+}
 
 type statelessHandleAllocatingCASFileFactory struct {
 	base      CASFileFactory

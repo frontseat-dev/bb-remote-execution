@@ -25,7 +25,7 @@ import (
 // (see InputRootChangesRecorder), so that an action that is executed
 // in such an input root has a different platform, and thus different
 // keys, than one that is not.
-const InputRootAccessRecorderVersion = "v1"
+const InputRootAccessRecorderVersion = "v2"
 
 // InputRootAccessRecorder records which parts of the initial contents
 // of an input root an action observes through the virtual file system:
@@ -44,10 +44,12 @@ const InputRootAccessRecorderVersion = "v1"
 // causes the directory and all of its descendants that are part of its
 // initial contents to be recorded.
 type InputRootAccessRecorder struct {
-	lock     sync.Mutex
-	finished bool
-	lookups  map[string]*inputrootaccess.Lookup
-	listings map[string]*inputrootaccess.Listing
+	lock      sync.Mutex
+	finished  bool
+	exactOnly bool
+	tracked   map[string]*recordingCASLeaf
+	lookups   map[string]*inputrootaccess.Lookup
+	listings  map[string]*inputrootaccess.Listing
 }
 
 // NewInputRootAccessRecorder creates an InputRootAccessRecorder that
@@ -59,12 +61,18 @@ func NewInputRootAccessRecorder() *InputRootAccessRecorder {
 	}
 }
 
-func (r *InputRootAccessRecorder) addLookup(lookup *inputrootaccess.Lookup) {
+func (r *InputRootAccessRecorder) addLookup(lookup *inputrootaccess.Lookup, tracked *recordingCASLeaf) {
 	r.lock.Lock()
 	defer r.lock.Unlock()
 	if !r.finished {
 		if _, ok := r.lookups[lookup.Path]; !ok {
 			r.lookups[lookup.Path] = lookup
+			if tracked != nil && lookup.GetFile() != nil {
+				if r.tracked == nil {
+					r.tracked = make(map[string]*recordingCASLeaf)
+				}
+				r.tracked[lookup.Path] = tracked
+			}
 		}
 	}
 }
@@ -93,11 +101,18 @@ func (r *InputRootAccessRecorder) addListing(listing *inputrootaccess.Listing) {
 func (r *InputRootAccessRecorder) Finish() *inputrootaccess.Record {
 	r.lock.Lock()
 	defer r.lock.Unlock()
-	r.finished = true
+	if !r.finished {
+		for name, leaf := range r.tracked {
+			r.lookups[name].GetFile().MetadataOnly = !leaf.content.Load()
+		}
+		r.tracked = nil
+		r.finished = true
+	}
 
 	record := &inputrootaccess.Record{
-		Lookups:  make([]*inputrootaccess.Lookup, 0, len(r.lookups)),
-		Listings: make([]*inputrootaccess.Listing, 0, len(r.listings)),
+		ExactOnly: r.exactOnly,
+		Lookups:   make([]*inputrootaccess.Lookup, 0, len(r.lookups)),
+		Listings:  make([]*inputrootaccess.Listing, 0, len(r.listings)),
 	}
 	for _, lookup := range r.lookups {
 		record.Lookups = append(record.Lookups, lookup)
@@ -182,7 +197,28 @@ func (s *inputRootAccessRecordingState) recordLookup(ctx context.Context, normal
 		}
 		lookup.Result = &inputrootaccess.Lookup_Absent{Absent: &emptypb.Empty{}}
 	}
-	s.recorder.addLookup(&lookup)
+	_, leaf := initialChild.child.GetPair()
+	tracked, _ := leaf.(*recordingCASLeaf)
+	s.recorder.addLookup(&lookup, tracked)
+}
+
+// A move may deliver a file to an output without opening it. For a
+// directory the descendants may not even have been instantiated.
+func (s *inputRootAccessRecordingState) moving(name NormalizedComponent, entry *inMemoryDirectoryEntry) {
+	initial, ok := s.initialChildren[name]
+	if !ok || entry == nil || entry.child != initial.child {
+		return
+	}
+	dir, leaf := initial.child.GetPair()
+	if dir != nil {
+		s.recorder.lock.Lock()
+		if !s.recorder.finished {
+			s.recorder.exactOnly = true
+		}
+		s.recorder.lock.Unlock()
+	} else if tracked, ok := leaf.(*recordingCASLeaf); ok {
+		tracked.content.Store(true)
+	}
 }
 
 // recordListing records the initial contents of the directory, as its

@@ -1125,6 +1125,9 @@ func (i *inMemoryPrepopulatedDirectory) VirtualRename(ctx context.Context, oldNa
 	normalizedOldName := iOld.subtree.filesystem.normalizer.Normalize(oldName)
 	normalizedNewName := i.subtree.filesystem.normalizer.Normalize(newName)
 	iOld.recordInputRootAccessLookup(ctx, oldContents, normalizedOldName, oldName)
+	if recording := iOld.inputRootAccessRecording; recording != nil {
+		recording.moving(normalizedOldName, oldContents.entriesMap[normalizedOldName])
+	}
 	iNew.recordInputRootAccessLookup(ctx, newContents, normalizedNewName, newName)
 	if newEntry, ok := newContents.getAndLockIfDirectory(normalizedNewName, &lockPile); ok {
 		oldEntry, ok := oldContents.entriesMap[normalizedOldName]

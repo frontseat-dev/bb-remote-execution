@@ -95,7 +95,10 @@ type Record struct {
 	// Every name the action resolved, together with what it resolved to.
 	Lookups []*Lookup `protobuf:"bytes,1,rep,name=lookups,proto3" json:"lookups,omitempty"`
 	// Every directory whose contents the action listed.
-	Listings      []*Listing `protobuf:"bytes,2,rep,name=listings,proto3" json:"listings,omitempty"`
+	Listings []*Listing `protobuf:"bytes,2,rep,name=listings,proto3" json:"listings,omitempty"`
+	// An input directory moved with potentially unread descendants.
+	// The result must only be reused for the original input root.
+	ExactOnly     bool `protobuf:"varint,3,opt,name=exact_only,json=exactOnly,proto3" json:"exact_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -142,6 +145,13 @@ func (x *Record) GetListings() []*Listing {
 		return x.Listings
 	}
 	return nil
+}
+
+func (x *Record) GetExactOnly() bool {
+	if x != nil {
+		return x.ExactOnly
+	}
+	return false
 }
 
 // A name that was resolved, and what it resolved to in the input root.
@@ -740,7 +750,10 @@ type Lookup_File struct {
 	// The digest of the file's contents.
 	Digest *v2.Digest `protobuf:"bytes,1,opt,name=digest,proto3" json:"digest,omitempty"`
 	// Whether the file is executable.
-	IsExecutable  bool `protobuf:"varint,2,opt,name=is_executable,json=isExecutable,proto3" json:"is_executable,omitempty"`
+	IsExecutable bool `protobuf:"varint,2,opt,name=is_executable,json=isExecutable,proto3" json:"is_executable,omitempty"`
+	// A private immutable leaf was looked up but never opened or
+	// transferred. Its size and executable bit remain dependencies.
+	MetadataOnly  bool `protobuf:"varint,3,opt,name=metadata_only,json=metadataOnly,proto3" json:"metadata_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -785,6 +798,13 @@ func (x *Lookup_File) GetDigest() *v2.Digest {
 func (x *Lookup_File) GetIsExecutable() bool {
 	if x != nil {
 		return x.IsExecutable
+	}
+	return false
+}
+
+func (x *Lookup_File) GetMetadataOnly() bool {
+	if x != nil {
+		return x.MetadataOnly
 	}
 	return false
 }
@@ -995,20 +1015,23 @@ var File_github_com_buildbarn_bb_remote_execution_pkg_proto_inputrootaccess_inpu
 
 const file_github_com_buildbarn_bb_remote_execution_pkg_proto_inputrootaccess_inputrootaccess_proto_rawDesc = "" +
 	"\n" +
-	"Xgithub.com/buildbarn/bb-remote-execution/pkg/proto/inputrootaccess/inputrootaccess.proto\x12\x19buildbarn.inputrootaccess\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a\x1bgoogle/protobuf/empty.proto\"\x85\x01\n" +
+	"Xgithub.com/buildbarn/bb-remote-execution/pkg/proto/inputrootaccess/inputrootaccess.proto\x12\x19buildbarn.inputrootaccess\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xa4\x01\n" +
 	"\x06Record\x12;\n" +
 	"\alookups\x18\x01 \x03(\v2!.buildbarn.inputrootaccess.LookupR\alookups\x12>\n" +
-	"\blistings\x18\x02 \x03(\v2\".buildbarn.inputrootaccess.ListingR\blistings\"\xd6\x03\n" +
+	"\blistings\x18\x02 \x03(\v2\".buildbarn.inputrootaccess.ListingR\blistings\x12\x1d\n" +
+	"\n" +
+	"exact_only\x18\x03 \x01(\bR\texactOnly\"\xfc\x03\n" +
 	"\x06Lookup\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12<\n" +
 	"\x04file\x18\x02 \x01(\v2&.buildbarn.inputrootaccess.Lookup.FileH\x00R\x04file\x126\n" +
 	"\tdirectory\x18\x03 \x01(\v2\x16.google.protobuf.EmptyH\x00R\tdirectory\x12E\n" +
 	"\asymlink\x18\x04 \x01(\v2).buildbarn.inputrootaccess.Lookup.SymlinkH\x00R\asymlink\x120\n" +
 	"\x06absent\x18\x05 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x06absent\x12.\n" +
-	"\x05other\x18\x06 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x05other\x1al\n" +
+	"\x05other\x18\x06 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x05other\x1a\x91\x01\n" +
 	"\x04File\x12?\n" +
 	"\x06digest\x18\x01 \x01(\v2'.build.bazel.remote.execution.v2.DigestR\x06digest\x12#\n" +
-	"\ris_executable\x18\x02 \x01(\bR\fisExecutable\x1a!\n" +
+	"\ris_executable\x18\x02 \x01(\bR\fisExecutable\x12#\n" +
+	"\rmetadata_only\x18\x03 \x01(\bR\fmetadataOnly\x1a!\n" +
 	"\aSymlink\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06targetB\b\n" +
 	"\x06result\"\xf4\x01\n" +

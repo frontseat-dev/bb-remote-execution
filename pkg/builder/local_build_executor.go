@@ -264,6 +264,9 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 		}
 		return command, nil
 	})
+	if root, ok := inputRootDirectory.(*virtualBuildDirectory); ok {
+		root.recording = be.recordInputRootAccesses
+	}
 	if root, ok := inputRootDirectory.(*virtualBuildDirectory); ok && be.executables != nil && be.recordInputRootAccesses && !be.recordInputRootChanges {
 		command, err := readCommand()
 		if err != nil {
@@ -523,7 +526,7 @@ func publishInputRootRecord(ctx context.Context, uploader re_cas.BlobUploader, f
 	meta := response.Result.ExecutionMetadata
 	// A directory move can put an entire unread subtree into the
 	// changes. Only the exact input root proves those bytes unchanged.
-	reusable := eligibleForObservedReuse(action)
+	reusable := !record.ExactOnly && eligibleForObservedReuse(action)
 	for _, entry := range meta.AuxiliaryMetadata {
 		if entry.MessageIs(&inputrootaccess.ChangesReference{}) {
 			reusable = false

@@ -3,6 +3,7 @@ package builder
 import (
 	"context"
 	"os"
+	"runtime"
 	"sync"
 	"syscall"
 
@@ -68,6 +69,7 @@ type virtualBuildDirectory struct {
 	options       *virtualBuildDirectoryOptions
 	fileAllocator virtual.FileAllocator
 	writable      bool
+	recording     bool
 }
 
 // NewVirtualBuildDirectory creates a BuildDirectory that is backed by a
@@ -168,6 +170,8 @@ func (d *virtualBuildDirectory) MergeDirectoryContents(ctx context.Context, erro
 	factory := virtual.NewBlobAccessCASFileFactory(ctx, d.options.readInfo, errorLogger)
 	if d.writable {
 		factory = virtual.NewCopyOnWriteCASFileFactory(ctx, factory, d.options.readInfo, d.fileAllocator, d.options.handleAllocator, errorLogger)
+	} else if handles, ok := d.options.handleAllocator.(*virtual.FUSEStatefulHandleAllocator); ok && d.recording && runtime.GOOS == "linux" {
+		factory = virtual.NewRecordingCASFileFactory(factory, handles)
 	} else {
 		factory = virtual.NewStatelessHandleAllocatingCASFileFactory(factory, d.options.handleAllocator.New())
 	}

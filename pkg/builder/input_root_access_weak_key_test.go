@@ -26,7 +26,7 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 		Platform: &remoteexecution.Platform{
 			Properties: []*remoteexecution.Platform_Property{
 				{Name: "OSFamily", Value: "linux"},
-				{Name: "observe", Value: "v1"},
+				{Name: "observe", Value: "v2"},
 			},
 		},
 	}
@@ -34,13 +34,13 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 	t.Run("Preimage", func(t *testing.T) {
 		// This is the example in
 		// doc/input_root_access_recording.md.
-		preimage, err := builder.GetInputRootAccessWeakKeyPreimage(digestFunction, action, "v1")
+		preimage, err := builder.GetInputRootAccessWeakKeyPreimage(digestFunction, action, "v2")
 		require.NoError(t, err)
 		require.Equal(
 			t,
 			"00"+
 				"21"+hex.EncodeToString([]byte("buildbarn.inputrootaccess.WeakKey"))+
-				"02"+hex.EncodeToString([]byte("v1"))+
+				"02"+hex.EncodeToString([]byte("v2"))+
 				"0b"+hex.EncodeToString([]byte("frontseat/b"))+
 				"06"+hex.EncodeToString([]byte("sha256"))+
 				"40"+hex.EncodeToString([]byte("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"))+
@@ -49,7 +49,7 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 				"08"+hex.EncodeToString([]byte("OSFamily"))+
 				"05"+hex.EncodeToString([]byte("linux"))+
 				"07"+hex.EncodeToString([]byte("observe"))+
-				"02"+hex.EncodeToString([]byte("v1")),
+				"02"+hex.EncodeToString([]byte("v2")),
 			hex.EncodeToString(preimage),
 		)
 
@@ -57,17 +57,17 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 		require.Error(t, proto.Unmarshal(preimage, &remoteexecution.Action{}))
 	})
 
-	weakKey, err := builder.GetInputRootAccessWeakKey(digestFunction, action, "v1")
+	weakKey, err := builder.GetInputRootAccessWeakKey(digestFunction, action, "v2")
 	require.NoError(t, err)
 
 	t.Run("Digest", func(t *testing.T) {
-		require.Equal(t, digest.MustNewDigest("frontseat/b", remoteexecution.DigestFunction_SHA256, "8da61aaaceb030c16877602970f5959427291c165c87dae1a680b34c436b790c", 154), weakKey)
+		require.Equal(t, digest.MustNewDigest("frontseat/b", remoteexecution.DigestFunction_SHA256, "72a7273908d4a1e21ec8d88bf1b48652d6c777e714765b8f833f5c9f70beef8a", 154), weakKey)
 	})
 
 	t.Run("InputRootIgnored", func(t *testing.T) {
 		otherAction := proto.Clone(action).(*remoteexecution.Action)
 		otherAction.InputRootDigest.Hash = "8888888888888888888888888888888888888888888888888888888888888888"
-		otherWeakKey, err := builder.GetInputRootAccessWeakKey(digestFunction, otherAction, "v1")
+		otherWeakKey, err := builder.GetInputRootAccessWeakKey(digestFunction, otherAction, "v2")
 		require.NoError(t, err)
 		require.Equal(t, weakKey, otherWeakKey)
 	})
@@ -81,16 +81,16 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 		otherPlatform.Platform.Properties[0].Value = "windows"
 		for name, weakKeyOf := range map[string]func() (digest.Digest, error){
 			"Command": func() (digest.Digest, error) {
-				return builder.GetInputRootAccessWeakKey(digestFunction, otherCommand, "v1")
+				return builder.GetInputRootAccessWeakKey(digestFunction, otherCommand, "v2")
 			},
 			"Platform": func() (digest.Digest, error) {
-				return builder.GetInputRootAccessWeakKey(digestFunction, otherPlatform, "v1")
+				return builder.GetInputRootAccessWeakKey(digestFunction, otherPlatform, "v2")
 			},
 			"InstanceName": func() (digest.Digest, error) {
-				return builder.GetInputRootAccessWeakKey(digest.MustNewFunction("frontseat/p", remoteexecution.DigestFunction_SHA256), action, "v1")
+				return builder.GetInputRootAccessWeakKey(digest.MustNewFunction("frontseat/p", remoteexecution.DigestFunction_SHA256), action, "v2")
 			},
 			"RecorderVersion": func() (digest.Digest, error) {
-				return builder.GetInputRootAccessWeakKey(digestFunction, action, "v2")
+				return builder.GetInputRootAccessWeakKey(digestFunction, action, "v3")
 			},
 		} {
 			otherWeakKey, err := weakKeyOf()
@@ -103,9 +103,9 @@ func TestGetInputRootAccessWeakKey(t *testing.T) {
 func TestSaltedActionsRequireExactKeys(t *testing.T) {
 	f := digest.MustNewFunction("frontseat/b", remoteexecution.DigestFunction_SHA256)
 	action := &remoteexecution.Action{CommandDigest: f.NewGenerator(0).Sum().GetProto()}
-	_, err := builder.GetInputRootAccessWeakKey(f, action, "v1")
+	_, err := builder.GetInputRootAccessWeakKey(f, action, "v2")
 	require.NoError(t, err)
 	action.Salt = []byte("frontseat/local/linux/arm64")
-	_, err = builder.GetInputRootAccessWeakKey(f, action, "v1")
+	_, err = builder.GetInputRootAccessWeakKey(f, action, "v2")
 	require.Error(t, err)
 }

@@ -42,7 +42,7 @@ may be written, and leaves it out of all others: those keep their
 platform, and so their keys, and run where the files of an input root
 are immutable, as in a build directory without `inputRootChanges`,
 where nothing described here happens. Each runner must also record input accesses. The example advertises
-both `changes=v1` and `observe=v1`.
+both `changes=v1` and `observe=v2`.
 
 Only successful commands publish changes. The worker caches writable
 actions by exact input root. Moving a directory can include files the

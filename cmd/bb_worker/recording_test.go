@@ -23,7 +23,7 @@ func TestRecordingPlatform(t *testing.T) {
 		}
 	}
 	got, opts, err := recordingPlatform(root, r)
-	if err != nil || len(opts) != 1 || len(got.Properties) != 1 || got.Properties[0].Name != "observe" || got.Properties[0].Value != "v1" || len(r.Platform.Properties) != 0 {
+	if err != nil || len(opts) != 1 || len(got.Properties) != 1 || got.Properties[0].Name != "observe" || got.Properties[0].Value != "v2" || len(r.Platform.Properties) != 0 {
 		t.Fatalf("recording platform %v err %v", got, err)
 	}
 	r.Platform = got
@@ -41,7 +41,7 @@ func TestRecordingNamesAreReservedAcrossDirectories(t *testing.T) {
 	if err := validateRecordingConfiguration(dirs, false); err != nil {
 		t.Fatal(err)
 	}
-	runner.Platform = &re.Platform{Properties: []*re.Platform_Property{{Name: "custom-observe", Value: "v1"}}}
+	runner.Platform = &re.Platform{Properties: []*re.Platform_Property{{Name: "custom-observe", Value: "v2"}}}
 	if err := validateRecordingConfiguration(dirs, false); err == nil {
 		t.Fatal("native runner advertised the recording platform")
 	}

@@ -62,6 +62,9 @@ var (
 //	e/             empty
 //	lf ->          d/c.txt
 func newInputRootAccessRecorderTestRoot(ctx context.Context, t *testing.T) (virtual.PrepopulatedDirectory, *virtual.InputRootAccessRecorder) {
+	return recorderRoot(ctx, t, false)
+}
+func recorderRoot(ctx context.Context, t *testing.T, private bool) (virtual.PrepopulatedDirectory, *virtual.InputRootAccessRecorder) {
 	ctrl := gomock.NewController(t)
 	errorLogger := mock.NewMockErrorLogger(ctrl)
 	handleAllocator := virtual.NewFUSEHandleAllocator(random.FastThreadSafeGenerator)
@@ -74,6 +77,9 @@ func newInputRootAccessRecorderTestRoot(ctx context.Context, t *testing.T) (virt
 		virtual.NewBlobAccessCASFileFactory(ctx, cas.ReadInfo{}, errorLogger),
 		handleAllocator.New(),
 	)
+	if private {
+		casFileFactory = virtual.NewRecordingCASFileFactory(virtual.NewBlobAccessCASFileFactory(ctx, cas.ReadInfo{}, errorLogger), handleAllocator)
+	}
 	root := virtual.NewInMemoryPrepopulatedDirectory(
 		mock.NewMockFileAllocator(ctrl),
 		symlinkFactory,
@@ -318,4 +324,62 @@ func TestInputRootAccessRecorderChangesByAction(t *testing.T) {
 		Listings: []*inputrootaccess.Listing{},
 	}, record)
 	testutil.RequireEqualProto(t, record, recorder.Finish())
+}
+
+func TestMetadataLookupDoesNotDependOnContent(t *testing.T) {
+	ctx := context.Background()
+	root, recorder := recorderRoot(ctx, t, true)
+	_, first := inputRootAccessRecorderTestLookup(ctx, t, root, "a.txt").GetPair()
+	_, second := inputRootAccessRecorderTestLookup(ctx, t, root, "b.txt").GetPair()
+	var a, b virtual.Attributes
+	first.VirtualGetAttributes(ctx, virtual.AttributesMaskInodeNumber, &a)
+	second.VirtualGetAttributes(ctx, virtual.AttributesMaskInodeNumber, &b)
+	require.NotEqual(t, a.GetInodeNumber(), b.GetInodeNumber())
+	require.Equal(t, virtual.StatusOK, second.VirtualOpenSelf(ctx, virtual.ShareMaskRead, &virtual.OpenExistingOptions{}, 0, &b))
+	second.VirtualClose(virtual.ShareMaskRead)
+	record := recorder.Finish()
+	require.Len(t, record.Lookups, 2)
+	require.True(t, record.Lookups[0].GetFile().GetMetadataOnly())
+	require.False(t, record.Lookups[1].GetFile().GetMetadataOnly())
+}
+
+func TestInputTransfersRequireContent(t *testing.T) {
+	ctx := context.Background()
+	for _, op := range []string{"link", "rename", "move directory", "executable"} {
+		t.Run(op, func(t *testing.T) {
+			root, recorder := recorderRoot(ctx, t, true)
+			name := "a.txt"
+			if op == "executable" {
+				name = "tool"
+			}
+			_, leaf := inputRootAccessRecorderTestLookup(ctx, t, root, name).GetPair()
+			out := path.MustNewComponent("out")
+			switch op {
+			case "link":
+				_, status := root.VirtualLink(ctx, out, leaf, 0, &virtual.Attributes{})
+				require.Equal(t, virtual.StatusOK, status)
+			case "rename":
+				_, _, status := root.VirtualRename(ctx, path.MustNewComponent(name), root, out)
+				require.Equal(t, virtual.StatusOK, status)
+			case "move directory":
+				// d/sub/x has not even been looked up. The entire root must match.
+				_, _, status := root.VirtualRename(ctx, path.MustNewComponent("d"), root, out)
+				require.Equal(t, virtual.StatusOK, status)
+			}
+			record := recorder.Finish()
+			if op == "move directory" {
+				require.True(t, record.ExactOnly)
+				return
+			}
+			require.False(t, record.ExactOnly)
+			for _, l := range record.Lookups {
+				if l.Path == name {
+					require.NotNil(t, l.GetFile())
+					require.False(t, l.GetFile().MetadataOnly)
+					return
+				}
+			}
+			t.Fatal("lost source file")
+		})
+	}
 }

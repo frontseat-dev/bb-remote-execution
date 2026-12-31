@@ -3,7 +3,7 @@
 A recording runner uses a case-sensitive virtual build directory. Set
 `virtual.inputRootAccessRecording.platformPropertyName` to `observe`
 and `recordInputRootAccesses` to true on the runner. The worker adds
-`observe=v1` to the advertised platform. Clients request this property
+`observe=v2` to the advertised platform. Clients request this property
 on the action. Set
 `virtual.mount.fuse.disableReaddirplus` to true to avoid speculative lookups.
 
@@ -16,6 +16,15 @@ in the action.
 A successful action carries a `buildbarn.inputrootaccess.RecordReference`
 in its execution metadata. The reference identifies a record stored in CAS.
 Salted actions and actions marked `do_not_cache` carry no weak key.
+
+On FUSE, immutable non-executable input files have individual handles.
+A file that was only looked up carries `metadata_only` and its original
+digest. Verify its type, size and executable bit. An open, read, hard
+link or file move requires the full digest. This applies even when the
+kernel serves the data from cache. Other backends and writable inputs
+retain full content checks. A move of an initial directory sets
+`exact_only` and omits the weak key because unread descendants can
+become outputs.
 
 ## Finding a result after the input root changes
 
@@ -42,13 +51,13 @@ count, then each property name and value in action order.
 
 For an action under instance `frontseat/b`, using SHA-256, whose
 `command_digest` is `a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90`
-of 142 bytes, and whose platform is `OSFamily=linux`, `observe=v1`, the
+of 142 bytes, and whose platform is `OSFamily=linux`, `observe=v2`, the
 preimage is, in hexadecimal and split at each field:
 
 ```
 00
 21 6275696c646261726e2e696e707574726f6f746163636573732e5765616b4b6579
-02 7631
+02 7632
 0b 66726f6e74736561742f62
 06 736861323536
 40 61316232633364346535663630373138323933613462356336643765386639
@@ -59,11 +68,11 @@ preimage is, in hexadecimal and split at each field:
 08 4f5346616d696c79
 05 6c696e7578
 07 6f627365727665
-02 7631
+02 7632
 ```
 
 It is 154 bytes long, and the weak key is
-`8da61aaaceb030c16877602970f5959427291c165c87dae1a680b34c436b790c-154`.
+`72a7273908d4a1e21ec8d88bf1b48652d6c777e714765b8f833f5c9f70beef8a-154`.
 `TestGetInputRootAccessWeakKey` in `pkg/builder` holds the code to this
 example.
 

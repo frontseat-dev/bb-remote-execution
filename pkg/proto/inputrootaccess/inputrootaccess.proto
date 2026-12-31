@@ -24,6 +24,10 @@ message Record {
 
   // Every directory whose contents the action listed.
   repeated Listing listings = 2;
+
+  // An input directory moved with potentially unread descendants.
+  // The result must only be reused for the original input root.
+  bool exact_only = 3;
 }
 
 // A name that was resolved, and what it resolved to in the input root.
@@ -38,6 +42,10 @@ message Lookup {
 
     // Whether the file is executable.
     bool is_executable = 2;
+
+    // A private immutable leaf was looked up but never opened or
+    // transferred. Its size and executable bit remain dependencies.
+    bool metadata_only = 3;
   }
 
   message Symlink {

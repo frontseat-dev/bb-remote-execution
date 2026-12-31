@@ -53,6 +53,7 @@ func TestWorkerRecordPublication(t *testing.T) {
 		success         bool
 	}{
 		{"record", 0, false, false, 1, true},
+		{"directory move", 0, false, false, 1, true},
 		{"salted", 0, false, false, 1, true},
 		{"uncacheable", 0, false, false, 1, true},
 		{"failed command", 1, false, false, 0, false},
@@ -72,7 +73,7 @@ func TestWorkerRecordPublication(t *testing.T) {
 			}
 			upload := &recordUpload{fail: tc.fail}
 			f := digest.MustNewFunction("", re.DigestFunction_SHA256)
-			record := &inputrootaccess.Record{Listings: []*inputrootaccess.Listing{{Path: "src"}}}
+			record := &inputrootaccess.Record{ExactOnly: tc.name == "directory move", Listings: []*inputrootaccess.Listing{{Path: "src"}}}
 			action := &re.Action{CommandDigest: f.NewGenerator(0).Sum().GetProto(), DoNotCache: tc.name == "uncacheable"}
 			if tc.name == "salted" {
 				action.Salt = []byte("local")
@@ -93,7 +94,7 @@ func TestWorkerRecordPublication(t *testing.T) {
 					t.Fatalf("metadata=%v", meta)
 				}
 				if tc.name == "record" {
-					weak, err := GetInputRootAccessWeakKey(f, action, "v1")
+					weak, err := GetInputRootAccessWeakKey(f, action, "v2")
 					if err != nil || !proto.Equal(weak.GetProto(), ref.WeakKeyDigest) {
 						t.Fatalf("weak key: %v err=%v", ref.WeakKeyDigest, err)
 					}
@@ -153,7 +154,7 @@ func TestIndexOnlyPairsSuccessfulActionsWithTheirLatestRecords(t *testing.T) {
 	cache := &indexCache{}
 	executor := NewInputRootAccessIndexingBuildExecutor(base, cache, 2, 1<<20)
 	action := &re.Action{CommandDigest: hash("command")}
-	key, err := GetInputRootAccessWeakKey(f, action, "v1")
+	key, err := GetInputRootAccessWeakKey(f, action, "v2")
 	if err != nil {
 		t.Fatal(err)
 	}
