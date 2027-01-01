@@ -715,3 +715,16 @@ func TestOutputHierarchyUploadOutputs(t *testing.T) {
 
 	// TODO: Are there other cases we'd like to unit test?
 }
+
+func TestOutputHierarchyConfinesBuildDirectoryChanges(t *testing.T) {
+	oh, err := builder.NewOutputHierarchy(&remoteexecution.Command{
+		WorkingDirectory: "pkg", OutputPaths: []string{"target", "../shared/out"},
+	})
+	require.NoError(t, err)
+	for _, p := range []string{"root/pkg/target", "root/shared/out", "stdout", "stderr"} {
+		require.True(t, oh.IsBuildDirectoryOutput(p), p)
+	}
+	for _, p := range []string{"root/pkg", "root/pkg/target-extra", "root/shared", "tmp", "tmp/file", "root/target", "root", "server_logs"} {
+		require.False(t, oh.IsBuildDirectoryOutput(p), p)
+	}
+}

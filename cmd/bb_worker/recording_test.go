@@ -5,6 +5,7 @@ import (
 
 	re "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/bb_worker"
+	virtualconfig "github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/virtual"
 )
 
 func TestRecordingPlatform(t *testing.T) {
@@ -92,5 +93,38 @@ func TestFixedDirectoryAndWritablePlatform(t *testing.T) {
 	r.Platform = got
 	if validate() == nil {
 		t.Fatal("spoofed platform")
+	}
+}
+
+func TestOutputConfinementRequiresUnfilteredRecordingFUSE(t *testing.T) {
+	r := &bb_worker.RunnerConfiguration{RecordInputRootAccesses: true, Platform: &re.Platform{Properties: []*re.Platform_Property{{Name: "outputConfinement", Value: "v1"}}}}
+	root := &bb_worker.VirtualBuildDirectoryConfiguration{InputRootAccessRecording: &bb_worker.InputRootAccessRecordingConfiguration{PlatformPropertyName: "observe"}}
+	if _, _, err := recordingPlatform(root, r); err == nil {
+		t.Fatal("accepted missing FUSE mount")
+	}
+	root.Mount = &virtualconfig.MountConfiguration{Backend: &virtualconfig.MountConfiguration_Fuse{Fuse: &virtualconfig.FUSEMountConfiguration{}}}
+	if _, opts, err := recordingPlatform(root, r); err != nil || len(opts) != 2 {
+		t.Fatalf("recording FUSE: %v (%d options)", err, len(opts))
+	}
+	root.HiddenFilesPattern = "hidden"
+	if _, _, err := recordingPlatform(root, r); err == nil {
+		t.Fatal("accepted hidden files")
+	}
+	root.HiddenFilesPattern = ""
+	r.RecordInputRootAccesses = false
+	if _, _, err := recordingPlatform(root, r); err == nil {
+		t.Fatal("accepted unobserved worker")
+	}
+}
+
+func TestRecorderNamesCannotClaimOutputConfinement(t *testing.T) {
+	for _, names := range [][2]string{{"observe", "outputConfinement"}, {"outputConfinement", "changes"}} {
+		dir := &bb_worker.VirtualBuildDirectoryConfiguration{
+			InputRootAccessRecording: &bb_worker.InputRootAccessRecordingConfiguration{PlatformPropertyName: names[0]},
+			InputRootChanges:         &bb_worker.InputRootChangesConfiguration{PlatformPropertyName: names[1]},
+		}
+		if _, _, err := recordingPlatform(dir, &bb_worker.RunnerConfiguration{RecordInputRootAccesses: true, Platform: &re.Platform{}}); err == nil {
+			t.Fatalf("accepted reserved recorder names %v", names)
+		}
 	}
 }

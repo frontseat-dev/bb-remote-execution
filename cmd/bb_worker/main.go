@@ -649,6 +649,19 @@ func recordingPlatform(root *bb_worker.VirtualBuildDirectoryConfiguration, runne
 	config := root.GetInputRootAccessRecording()
 	name := config.GetPlatformPropertyName()
 	changes := root.GetInputRootChanges()
+	const confinementProperty = "outputConfinement"
+	if name == confinementProperty || changes.GetPlatformPropertyName() == confinementProperty {
+		return nil, nil, status.Error(codes.InvalidArgument, "The outputConfinement platform property is reserved for output checks")
+	}
+	confined := false
+	for _, property := range runner.GetPlatform().GetProperties() {
+		if property.GetName() == confinementProperty {
+			if confined || property.Value != "v1" || !runner.RecordInputRootAccesses || root.GetMount().GetFuse() == nil || root.HiddenFilesPattern != "" || changes != nil {
+				return nil, nil, status.Error(codes.InvalidArgument, "outputConfinement=v1 requires unfiltered FUSE access recording with immutable inputs")
+			}
+			confined = true
+		}
+	}
 	if changes != nil && !runner.RecordInputRootAccesses {
 		return nil, nil, status.Error(codes.InvalidArgument, "Writable inputs require input root access recording")
 	}
@@ -669,7 +682,11 @@ func recordingPlatform(root *bb_worker.VirtualBuildDirectoryConfiguration, runne
 		}
 		return platform, []builder.LocalBuildExecutorOption{builder.WithInputRootChanges()}, nil
 	}
-	return platform, []builder.LocalBuildExecutorOption{builder.WithInputRootAccessRecording()}, nil
+	options := []builder.LocalBuildExecutorOption{builder.WithInputRootAccessRecording()}
+	if confined {
+		options = append(options, builder.WithOutputConfinement())
+	}
+	return platform, options, nil
 }
 
 // All build directories register with the same scheduler. Only the

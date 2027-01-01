@@ -72,6 +72,24 @@ func (r *InputRootChangesRecorder) attach(root *inMemoryPrepopulatedDirectory) e
 	return nil
 }
 
+// ConfinedTo reports whether all remaining changes lie under allowed
+// paths. It checks new directories themselves, including empty ones, and
+// hidden entries. Call after the action stops, as for Finish. It skips
+// allowed subtrees and never uploads anything.
+func (r *InputRootChangesRecorder) ConfinedTo(allowed func(string) bool) (bool, error) {
+	r.lock.Lock()
+	root := r.root
+	r.lock.Unlock()
+	if root == nil || allowed == nil {
+		return false, status.Error(codes.FailedPrecondition, "Missing changes recorder root or output policy")
+	}
+	w := inputRootChangesWalker{allowed: allowed}
+	if err := w.walkInitialDirectory(root, ""); err != nil {
+		return false, err
+	}
+	return !w.outside, nil
+}
+
 // Finish computes the changes the action made to the input root. Every
 // file the changes say was written is uploaded to the Content
 // Addressable Storage, so that its contents can be read by its digest.
@@ -171,6 +189,8 @@ type inputRootChangesWrittenFile struct {
 // inputRootChangesWalker walks over an input root once the action has
 // finished, collecting the changes the action made to it.
 type inputRootChangesWalker struct {
+	allowed            func(string) bool
+	outside            bool
 	context            context.Context
 	hiddenFilesMatcher StringMatcher
 	changes            []*inputrootaccess.Change
@@ -198,7 +218,7 @@ func getInputRootChangesEntries(contents *inMemoryDirectoryContents) []inputRoot
 
 func (w *inputRootChangesWalker) isHiddenLeaf(child inMemoryDirectoryChild, name path.Component) bool {
 	_, leaf := child.GetPair()
-	return leaf != nil && w.hiddenFilesMatcher(name.String())
+	return w.allowed == nil && leaf != nil && w.hiddenFilesMatcher(name.String())
 }
 
 // walkInitialDirectory collects the changes made to a directory that
@@ -228,7 +248,15 @@ func (w *inputRootChangesWalker) walkInitialDirectory(d *inMemoryPrepopulatedDir
 	}
 	for normalizedName, initialChild := range initialChildren {
 		if _, ok := present[normalizedName]; !ok && !w.isHiddenLeaf(initialChild.child, initialChild.name) {
-			w.addRemoved(inputRootChangesChildPath(p, initialChild.name))
+			childPath := inputRootChangesChildPath(p, initialChild.name)
+			if w.allowed != nil {
+				if !w.allowed(childPath) {
+					w.outside = true
+					return nil
+				}
+				continue
+			}
+			w.addRemoved(childPath)
 		}
 	}
 
@@ -237,17 +265,28 @@ func (w *inputRootChangesWalker) walkInitialDirectory(d *inMemoryPrepopulatedDir
 			continue
 		}
 		childPath := inputRootChangesChildPath(p, entry.name)
+		if w.allowed != nil && w.allowed(childPath) {
+			continue
+		}
 		initialChild, hadInitialChild := initialChildren[entry.normalizedName]
+		if w.allowed != nil && (!hadInitialChild || initialChild.child != entry.child || initialChild.name != entry.name) {
+			w.outside = true
+			return nil
+		}
 		directory, leaf := entry.child.GetPair()
 		if hadInitialChild && initialChild.child == entry.child {
 			// The input root's own child.
 			if directory != nil {
-				if err := w.walkInitialDirectory(directory, childPath); err != nil {
+				if err := w.walkInitialDirectory(directory, childPath); err != nil || w.outside {
 					return err
 				}
 			} else {
 				getInitialCASFile := ApplyGetInitialCASFile{}
 				if leaf.VirtualApply(&getInitialCASFile) && getInitialCASFile.Modified {
+					if w.allowed != nil {
+						w.outside = true
+						return nil
+					}
 					if err := w.addLeaf(leaf, childPath); err != nil {
 						return err
 					}

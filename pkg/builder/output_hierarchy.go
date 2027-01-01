@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"sort"
+	"strings"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-remote-execution/pkg/cas"
@@ -430,6 +431,35 @@ func NewOutputHierarchy(command *remoteexecution.Command) (*OutputHierarchy, err
 		}
 	}
 	return oh, nil
+}
+
+// IsBuildDirectoryOutput matches a complete output path while walking the
+// build directory. The caller prunes the subtree once an output matches.
+// The hierarchy has already resolved the command's working directory.
+func (oh *OutputHierarchy) IsBuildDirectoryOutput(p string) bool {
+	if p == stdoutComponent.String() || p == stderrComponent.String() {
+		return true
+	}
+	first, rest, ok := strings.Cut(p, "/")
+	if !ok || first != inputRootDirectoryComponent.String() {
+		return false
+	}
+	node := &oh.root
+	for {
+		part, tail, more := strings.Cut(rest, "/")
+		name, ok := path.NewComponent(part)
+		if !ok {
+			return false
+		}
+		if !more {
+			return len(node.pathsToUpload[name]) != 0
+		}
+		node = node.subdirectories[name]
+		if node == nil {
+			return false
+		}
+		rest = tail
+	}
 }
 
 func (oh *OutputHierarchy) lookup(workingDirectory outputNodePath, targetPath string) (*outputNode, *path.Component, error) {

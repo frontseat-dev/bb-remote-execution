@@ -83,6 +83,7 @@ type localBuildExecutor struct {
 	forceUploadTreesAndDirectories bool
 	recordInputRootAccesses        bool
 	recordInputRootChanges         bool
+	checkOutputConfinement         bool
 }
 
 // LocalBuildExecutorOption configures a local executor at construction.
@@ -92,6 +93,12 @@ type LocalBuildExecutorOption func(*localBuildExecutor)
 // must stop every child of the command before returning.
 func WithInputRootAccessRecording() LocalBuildExecutorOption {
 	return func(be *localBuildExecutor) { be.recordInputRootAccesses = true }
+}
+
+// WithOutputConfinement checks the final changes under the private build
+// directory of an unfiltered FUSE worker after the runner stops all children.
+func WithOutputConfinement() LocalBuildExecutorOption {
+	return func(be *localBuildExecutor) { be.checkOutputConfinement = true }
 }
 
 // WithInputRootChanges gives each action a private writable copy of its
@@ -370,6 +377,21 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 		environmentVariables[environmentVariable.Name] = runner.NewPlainStringTemplate(environmentVariable.Value)
 	}
 
+	// On an observing virtual worker the private build directory also
+	// contains scratch space. Start after all worker setup. The writable
+	// generator queue already has a different recorder on the input root.
+	var effects *virtual.InputRootChangesRecorder
+	if be.checkOutputConfinement && recorder != nil && inputRootChangesRecorder == nil && len(outputHierarchy.rootsToUpload) == 0 && len(command.OutputPaths) != 0 {
+		if private, ok := buildDirectory.(*sharedBuildDirectory); ok {
+			if directory, ok := private.BuildDirectory.(*virtualBuildDirectory); ok {
+				effects = virtual.NewInputRootChangesRecorder()
+				if err := directory.RecordInputRootChanges(effects); err != nil {
+					effects = nil
+				}
+			}
+		}
+	}
+
 	// Invoke the command.
 	ctxWithTimeout, cancelTimeout := be.clock.NewContextWithTimeout(ctxWithIOError, executionTimeout)
 	runResponse, runErr := be.runner.Run(ctxWithTimeout, &runner_pb.RunRequest{
@@ -389,6 +411,10 @@ func (be *localBuildExecutor) Execute(ctx context.Context, filePool pool.FilePoo
 	var record *inputrootaccess.Record
 	if recorder != nil {
 		record = recorder.Finish()
+		if effects != nil && runErr == nil && runResponse.ExitCode == 0 {
+			confined, err := effects.ConfinedTo(outputHierarchy.IsBuildDirectoryOutput)
+			record.BuildDirectoryOutputsConfined = err == nil && confined
+		}
 	}
 
 	// If an I/O error occurred during execution, attach any errors

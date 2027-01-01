@@ -406,3 +406,36 @@ func TestInputRootChangesRecorderOtherFileTypes(t *testing.T) {
 	_, err := e.recorder.Finish(e.ctx, e.uploader, e.digestFunction, nil)
 	testutil.RequirePrefixedStatus(t, status.Error(codes.FailedPrecondition, "Path \"fifo\" is neither a regular file nor a symbolic link"), err)
 }
+
+func TestChangesConfinedToDeclaredOutputs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		confined bool
+	}{
+		{"output", true}, {"empty", false}, {"sibling", false}, {"written", false}, {"removed", false}, {"link", false}, {"cleaned", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newInputRootChangesTest(t, []string{"input"}, nil)
+			dir := e.mkdir(t, e.root, "out")
+			e.create(t, dir, "result", "built")
+			switch tc.name {
+			case "empty":
+				e.mkdir(t, e.root, "marker")
+			case "sibling":
+				e.mkdir(t, e.root, "out-extra")
+			case "written":
+				e.overwrite(t, e.root, "input", "changed")
+			case "removed":
+				e.remove(t, e.root, "input")
+			case "link":
+				e.symlink(t, e.root, "link", "out")
+			case "cleaned":
+				e.create(t, e.root, "scratch", "temp")
+				e.remove(t, e.root, "scratch")
+			}
+			ok, err := e.recorder.ConfinedTo(func(p string) bool { return p == "out" })
+			require.NoError(t, err)
+			require.Equal(t, tc.confined, ok)
+		})
+	}
+}

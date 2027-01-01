@@ -73,7 +73,7 @@ func TestWorkerRecordPublication(t *testing.T) {
 			}
 			upload := &recordUpload{fail: tc.fail}
 			f := digest.MustNewFunction("", re.DigestFunction_SHA256)
-			record := &inputrootaccess.Record{ExactOnly: tc.name == "directory move", Listings: []*inputrootaccess.Listing{{Path: "src"}}}
+			record := &inputrootaccess.Record{BuildDirectoryOutputsConfined: tc.name == "record", ExactOnly: tc.name == "directory move", Listings: []*inputrootaccess.Listing{{Path: "src"}}}
 			action := &re.Action{CommandDigest: f.NewGenerator(0).Sum().GetProto(), DoNotCache: tc.name == "uncacheable"}
 			if tc.name == "salted" {
 				action.Salt = []byte("local")

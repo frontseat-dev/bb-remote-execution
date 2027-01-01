@@ -120,3 +120,36 @@ writeback caching on the selected mounts because Linux cannot combine the
 two modes. If the kernel lacks passthrough or refuses backing registration,
 the mount uses ordinary reads with writeback still disabled. Writable input
 mounts and native workers do not use this cache.
+
+## Checking changes outside declared outputs
+
+A runner with the platform property `outputConfinement=v1` checks the
+contents of the private action directory at command exit. Set the property
+on both the runner and requests for this queue. The runner must use
+case-sensitive FUSE, immutable inputs and access recording, with no hidden
+file filter. It must stop the command's descendants before returning.
+Other queues skip the additional directory tracking.
+
+The worker sets `Record.build_directory_outputs_confined` in the access
+record attached to a successful action result. It compares the remaining
+directory entries with those present after worker setup, skipping stdout,
+stderr and the declared output subtrees. Output paths resolve relative to
+the command's working directory. A new empty directory, a hidden file, a
+symlink, a removal or a leftover temporary file elsewhere under the
+private action directory prevents a positive result. A temporary file
+created and removed during the command leaves no entry. The check does
+not upload changed files or alter the writable generator queue.
+
+Treat a missing record or a false field as absence of evidence. Read the
+record referenced by the actual result, including on a cache hit. A weak
+index entry alone cannot establish this property. The check requires at
+least one declared output and excludes declarations covering the entire
+input root.
+
+This field describes final entries only. It cannot establish that no
+write occurred, that every declared output was uploaded, or that the
+action was hermetic. It says nothing about paths outside the private
+action directory, other processes, network access, filesystem metadata
+such as timestamps, or nondeterminism. A client still needs isolation of
+external state, input validation and output verification before it can
+safely reuse intermediate compilation products.

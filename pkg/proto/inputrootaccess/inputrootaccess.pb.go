@@ -98,9 +98,15 @@ type Record struct {
 	Listings []*Listing `protobuf:"bytes,2,rep,name=listings,proto3" json:"listings,omitempty"`
 	// An input directory moved with potentially unread descendants.
 	// The result must only be reused for the original input root.
-	ExactOnly     bool `protobuf:"varint,3,opt,name=exact_only,json=exactOnly,proto3" json:"exact_only,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ExactOnly bool `protobuf:"varint,3,opt,name=exact_only,json=exactOnly,proto3" json:"exact_only,omitempty"`
+	// At command exit, the private action directory had no remaining entry changes
+	// outside declared outputs, stdout and stderr. This includes the input
+	// root and temporary directory. False also covers workers that did not
+	// perform the check. This says nothing about paths outside that directory,
+	// transient writes, or effects other than filesystem changes.
+	BuildDirectoryOutputsConfined bool `protobuf:"varint,4,opt,name=build_directory_outputs_confined,json=buildDirectoryOutputsConfined,proto3" json:"build_directory_outputs_confined,omitempty"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *Record) Reset() {
@@ -150,6 +156,13 @@ func (x *Record) GetListings() []*Listing {
 func (x *Record) GetExactOnly() bool {
 	if x != nil {
 		return x.ExactOnly
+	}
+	return false
+}
+
+func (x *Record) GetBuildDirectoryOutputsConfined() bool {
+	if x != nil {
+		return x.BuildDirectoryOutputsConfined
 	}
 	return false
 }
@@ -1015,12 +1028,13 @@ var File_github_com_buildbarn_bb_remote_execution_pkg_proto_inputrootaccess_inpu
 
 const file_github_com_buildbarn_bb_remote_execution_pkg_proto_inputrootaccess_inputrootaccess_proto_rawDesc = "" +
 	"\n" +
-	"Xgithub.com/buildbarn/bb-remote-execution/pkg/proto/inputrootaccess/inputrootaccess.proto\x12\x19buildbarn.inputrootaccess\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xa4\x01\n" +
+	"Xgithub.com/buildbarn/bb-remote-execution/pkg/proto/inputrootaccess/inputrootaccess.proto\x12\x19buildbarn.inputrootaccess\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xed\x01\n" +
 	"\x06Record\x12;\n" +
 	"\alookups\x18\x01 \x03(\v2!.buildbarn.inputrootaccess.LookupR\alookups\x12>\n" +
 	"\blistings\x18\x02 \x03(\v2\".buildbarn.inputrootaccess.ListingR\blistings\x12\x1d\n" +
 	"\n" +
-	"exact_only\x18\x03 \x01(\bR\texactOnly\"\xfc\x03\n" +
+	"exact_only\x18\x03 \x01(\bR\texactOnly\x12G\n" +
+	" build_directory_outputs_confined\x18\x04 \x01(\bR\x1dbuildDirectoryOutputsConfined\"\xfc\x03\n" +
 	"\x06Lookup\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12<\n" +
 	"\x04file\x18\x02 \x01(\v2&.buildbarn.inputrootaccess.Lookup.FileH\x00R\x04file\x126\n" +

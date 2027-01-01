@@ -28,6 +28,13 @@ message Record {
   // An input directory moved with potentially unread descendants.
   // The result must only be reused for the original input root.
   bool exact_only = 3;
+
+  // At command exit, the private action directory had no remaining entry changes
+  // outside declared outputs, stdout and stderr. This includes the input
+  // root and temporary directory. False also covers workers that did not
+  // perform the check. This says nothing about paths outside that directory,
+  // transient writes, or effects other than filesystem changes.
+  bool build_directory_outputs_confined = 4;
 }
 
 // A name that was resolved, and what it resolved to in the input root.
